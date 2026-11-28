@@ -20,7 +20,14 @@ namespace Force.DeepCloner.Helpers {
             }
         }
 
-        private readonly Dictionary<object, object> _loops = new(CustomEqualityComparer.Instance);
+        private readonly Dictionary<object, object> _loops;
+
+        public DeepCloneState(int capacity = 0) {
+            _loops = new Dictionary<object, object>(capacity, CustomEqualityComparer.Instance);
+        }
+
+        /// <summary>Number of cloned objects whose original-to-clone mapping is stored.</summary>
+        public int Count => _loops.Count;
 
         public object GetKnownRef(object from) {
             return _loops.TryGetValue(from, out object to) ? to : null;

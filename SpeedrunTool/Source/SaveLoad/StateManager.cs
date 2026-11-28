@@ -36,6 +36,8 @@ public sealed partial class StateManager {
     private PendingLoad pendingLoad;
     internal bool HasPendingLoad => pendingLoad is not null;
     internal Task<DeepCloneState> preCloneTask;
+    // Last pre-clone graph size of this slot, used to presize the next DeepCloneState dictionary.
+    private int lastPreCloneCount;
     private FreezeType freezeType;
     private int savedTasCycleGroupCounter;
     private WeakReference<IEnumerator> transitionRoutine;
@@ -642,6 +644,11 @@ public sealed partial class StateManager {
             // that slot's lists, and reading SaveSlotsManager.Slot once the task is running would file
             // them under whichever slot is current by then.
             SaveSlot slot = SaveSlotsManager.Slot;
+            // A vanilla room maps ~11k objects, a heavy modded one ~100k; regrowing the dictionary from
+            // its default capacity reallocates and rehashes the entries each time. Presize from the
+            // previous pre-clone of this slot (and never below 16384, which covers a vanilla room in
+            // one allocation).
+            int capacity = Math.Max(16384, lastPreCloneCount + lastPreCloneCount / 64);
             preCloneTask = Task.Run(() => {
                 DeepClonerUtils.PreCloneEventInstanceTarget = slot.ClonedEventInstancesWhenPreClone;
                 try {
@@ -651,10 +658,12 @@ public sealed partial class StateManager {
                     long startAllocated = profile ? GC.GetAllocatedBytesForCurrentThread() : 0L;
 #endif
 
-                    DeepCloneState deepCloneState = new();
+                    DeepCloneState deepCloneState = new(capacity);
                     savedLevel.Entities.DeepClone(deepCloneState);
                     savedLevel.RendererList.DeepClone(deepCloneState);
                     savedSaveData.DeepClone(deepCloneState);
+
+                    lastPreCloneCount = deepCloneState.Count;
 
 #if SRT_PROFILE
                     if (profile) {

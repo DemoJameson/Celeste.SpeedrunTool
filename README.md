@@ -53,8 +53,8 @@ versions keep that cost predictable and expose the main memory/speed trade-off:
   audio) before the state is restored, so it costs roughly one chapter load on top of a normal
   same-chapter load. If entering the chapter fails, the state is kept and the game returns to the
   chapter select instead of getting stuck.
-- The existing "GC after Load State" / "GC after Clear State" options still control when the mod
-  forces a collection; if you see a hitch while clearing or loading states, try turning them off.
+- The existing "GC after Clear State" option still controls when the mod forces a collection; if
+  you see a hitch while clearing states, try turning it off.
 - Diagnostics (opt-in, zero cost in the shipped build): a normal Release build compiles the
   profiler out completely (the call sites are erased, so there is nothing to pay for). To
   diagnose, build with `-p:SrtProfiling=true`, put an empty `srt-profile.flag` next to

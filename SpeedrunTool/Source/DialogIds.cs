@@ -13,7 +13,6 @@ public static class DialogIds {
     public const string On = "SPEEDRUN_TOOL_ON";
     public const string Off = "SPEEDRUN_TOOL_OFF";
     public const string All = "SPEEDRUN_TOOL_ALL";
-    public const string Always = "SPEEDRUN_TOOL_ALWAYS";
     public const string Never = "SPEEDRUN_TOOL_NEVER";
     public const string Auto = "SPEEDRUN_TOOL_AUTO";
     public const string Chapter = "SPEEDRUN_TOOL_CHAPTER";
@@ -54,11 +53,7 @@ public static class DialogIds {
     public const string AutoClearStateOnScreenTransition = "SPEEDRUN_TOOL_AUTO_CLEAR_STATE_ON_SCREEN_TRANSITION";
     public const string AutoClearStateOnSceneSwitch = "SPEEDRUN_TOOL_AUTO_CLEAR_STATE_ON_SCENE_SWITCH";
     public const string AutoClearStateOnSceneSwitchDescription = "SPEEDRUN_TOOL_AUTO_CLEAR_STATE_ON_SCENE_SWITCH_DESCRIPTION";
-    public const string GcAfterLoadState = "SPEEDRUN_TOOL_GC_AFTER_LOAD_STATE";
-    public const string GcMemoryThreshold = "SPEEDRUN_TOOL_GC_MEMORY_THRESHOLD";
-    public const string GcLoadDescription = "SPEEDRUN_TOOL_GC_LOAD_DESCRIPTION";
     public const string GcClearDescription = "SPEEDRUN_TOOL_GC_CLEAR_DESCRIPTION";
-    public const string GcThresholdDescription = "SPEEDRUN_TOOL_GC_THRESHOLD_DESCRIPTION";
     public const string GcAfterClearState = "SPEEDRUN_TOOL_GC_AFTER_CLEAR_STATE";
     public const string PreCloneMode = "SPEEDRUN_TOOL_PRE_CLONE_MODE";
     public const string PreCloneModeDescription = "SPEEDRUN_TOOL_PRE_CLONE_MODE_DESCRIPTION";

@@ -37,7 +37,6 @@ public sealed partial class StateManager {
     internal bool HasPendingLoad => pendingLoad is not null;
     internal Task<DeepCloneState> preCloneTask;
     private FreezeType freezeType;
-    private Process celesteProcess;
     private int savedTasCycleGroupCounter;
     private WeakReference<IEnumerator> transitionRoutine;
     private IEnumerator savedTransitionRoutine;
@@ -378,9 +377,6 @@ public sealed partial class StateManager {
                 DoScreenWipe(level);
             }
 
-            if (!tas && ModSettings.GcAfterLoadState) {
-                GcCollect(force: false);
-            }
 
             SaveLoadProfiler.End();
 
@@ -462,8 +458,6 @@ public sealed partial class StateManager {
         savedSaveData = null;
         preCloneTask = null;
         savedTransitionRoutine = null;
-        celesteProcess?.Dispose();
-        celesteProcess = null;
         SaveLoadAction.OnClearState(ClearBeforeSave);
         State = State.None;
         pendingOffUnfreeze = false;
@@ -473,7 +467,7 @@ public sealed partial class StateManager {
         // 2025.10.19: 不过似乎不是每个人都喜欢卡顿一下, 姑且先做成可选项, 使得用户可以保留之前的体验
         if (hasGc && ModSettings.GcAfterClearState) {
             progress?.Refresh();
-            GcCollect(force: true);
+            GcCollect();
         }
         if (doSomething) {
             Logger.Info("SpeedrunTool/ClearState", $"Clear {FullSlotDescription}");
@@ -482,7 +476,6 @@ public sealed partial class StateManager {
         return doSomething;
     }
 
-    internal static float MemoryThreshold = 2.5f; // GB
 
     /// <summary>
     /// When enabled, a background task pre-computes the clone graph needed by the next load
@@ -540,28 +533,9 @@ public sealed partial class StateManager {
         return preCloneTask is { IsCompletedSuccessfully: true } ? preCloneTask.Result : null;
     }
 
-    internal void GcCollect(bool force = false) {
-        // 使用内存很难低于这个值, 干脆此时强制执行. ModSettings 里也同样这般设置
-        force = force || MemoryThreshold < 1f;
-        if (force) {
-            Logger.Log("SpeedrunTool", "Force GC Collecting...");
-            GcCollectCore();
-        }
-        else {
-            if (celesteProcess == null) {
-                celesteProcess = Process.GetCurrentProcess();
-            }
-            else {
-                celesteProcess.Refresh();
-            }
-
-            // 使用内存超过阈值才回收垃圾
-            float memorySize = ((float)celesteProcess.PrivateMemorySize64) / (1024L * 1024L * 1024L);
-            if (memorySize > MemoryThreshold) {
-                Logger.Info("SpeedrunTool", $"ProcessMemoryUsage: {memorySize:0.00} GB > Threshold: {MemoryThreshold:0.00} GB. Waiting for GC Collecting...");
-                GcCollectCore();
-            }
-        }
+    internal void GcCollect() {
+        Logger.Log("SpeedrunTool", "Force GC Collecting...");
+        GcCollectCore();
 
         static void GcCollectCore() {
             // 以现在卡顿一些为代价, 保证之后游戏流程中尽量不卡顿 (后者更致命)

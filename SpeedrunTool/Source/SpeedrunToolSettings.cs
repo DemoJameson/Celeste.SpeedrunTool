@@ -21,7 +21,6 @@ public class SpeedrunToolSettings : EverestModuleSettings {
     }
 
     public void OnLoadSettings() {
-        SetGcMemoryThreshold(Doubled_GcMemoryThreshold);
         ApplyPreCloneMode();
         MigrateLegacySceneSwitchSetting();
         MigrateSaveInLuaCutsceneSetting();
@@ -88,10 +87,6 @@ public class SpeedrunToolSettings : EverestModuleSettings {
     private void LogForDiagnostics() {
         StringBuilder sb = new();
         sb.Append("GC Settings:");
-        sb.Append($"\n - {nameof(GcAfterLoadState)}: {GcAfterLoadState}");
-        if (GcAfterLoadState) {
-            sb.Append($" | {nameof(StateManager.MemoryThreshold)}: {StateManager.MemoryThreshold} GB");
-        }
         sb.Append($"\n - {nameof(GcAfterClearState)}: {GcAfterClearState}");
         sb.Append($"\n - {nameof(PreCloneMode)}: {PreCloneMode} (effective: {StateManager.PreCloneEnabled})");
         sb.Append($"\n - {nameof(ShowProgress)}: {ShowProgress}");
@@ -136,13 +131,7 @@ public class SpeedrunToolSettings : EverestModuleSettings {
     /// 等待，但过场越短，读档帧本身的停顿和随后的 GC 尖峰越容易露出来。只影响 SRT 的 wipe。
     /// </summary>
     public ScreenWipeSpeedType ScreenWipeSpeed { get; set; } = ScreenWipeSpeedType.Fast;
-    public bool GcAfterLoadState { get; set; } = false;
 
-    public int Doubled_GcMemoryThreshold = 5;
-
-    public static void SetGcMemoryThreshold(int doubleNum) {
-        StateManager.MemoryThreshold = doubleNum / 2f;
-    }
     public bool GcAfterClearState { get; set; } = true;
     /// <summary>
     /// Also restore time, deaths and the monotonic dash/jump/wall-jump counters. The serialized

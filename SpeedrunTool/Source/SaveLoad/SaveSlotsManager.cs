@@ -157,7 +157,7 @@ internal static class SaveSlotsManager {
 
         SwitchSlot(1);
         if (anySaved) {
-            StateManagerInstance.GcCollect(force: true);
+            StateManagerInstance.GcCollect();
         }
     }
 

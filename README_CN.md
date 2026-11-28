@@ -36,7 +36,7 @@ v3.28.0 的检查器还能发现数组/容器/泛型实参里嵌套的 Lua 值, 
 - **每局第一次进入章节的读图时间会多约 1.4 秒**（v3.29.1）：在读图阶段做一次专用预热存档，之后第一次真实存档不再有明显冷启动卡顿。不想多等读图可在 mod 设置文件里设 `WarmUpFirstSave: false`。
 - 存档缩略图改为小尺寸纹理（长边 ≤ 480px，不再是整屏截图），捕获用的缓冲区也会复用。
 - 读取别的章节的存档时，需要先把那个章节加载出来（map、tileset、音频），再恢复状态，所以会比同章节读档多花大约一次章节加载的时间；如果进章节失败，存档会保留、游戏回到章节选择界面，不会卡死。
-- 原有的「加载存档后回收内存」「清除存档后回收内存」仍然控制强制 GC 的时机；如果清除/读取存档时出现卡顿，可以试着关掉它们。
+- 原有的「清除存档后回收内存」仍然控制强制 GC 的时机；如果清除存档时出现卡顿，可以试着关掉它。
 - 诊断（可选，正式构建里零开销）：普通 Release 构建会把 profiler 完全编译掉（调用点被消除，没有任何运行时开销）。需要诊断时用 `-p:SrtProfiling=true` 构建，在 SpeedrunTool.dll 旁放一个空的 `srt-profile.flag`（或设环境变量 `SRT_PROFILE=1`），log.txt 里每次 save/load 就会多一行 `SRT_PROFILE ...`，包含分阶段耗时、分配量和 GC/堆信息。
 
 ModInterop 按用途分组：希望自己的状态被存进存档点的 mod 导入 `SpeedrunTool.SaveLoad`（`RegisterSaveLoadAction`、`RegisterStaticTypes`、`Unregister`、`IgnoreSaveState`、`DeepClone` 以及克隆规则相关的钩子）；需要驱动存档读档的工具导入 `SpeedrunTool.SaveLoadControl`（`GetSlotName`、`SaveState`、`LoadState`、`ClearState`、`ClearAllStates`、`SwitchSlot`、`IsSaved`）。不 freeze/不 wipe 的 TAS 存档读档单独放在 `SpeedrunTool.TasAction` 这组 export 里（`SaveState(slot)`、`LoadState(slot)`、`ClearState(slot)`、`TasIsSaved(slot)`、`OnTasDisableRun`），也就是 CelesteTAS 和 TASHelper 已经在用的那组；benchmark/自动化专用的开关（`SetPreCloneEnabled`、`SetAllowSaveLoadWhenWaiting`）单独放在 `SpeedrunTool.Bench` 这组 export 里，公开给 mod 的契约保持精简。

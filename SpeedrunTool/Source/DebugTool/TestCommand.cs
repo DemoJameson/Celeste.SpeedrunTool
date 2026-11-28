@@ -7,7 +7,7 @@ internal static class TestCommand {
     [Command("test_srt", "SpeedrunTool debug test")]
     public static void Test() {
         // do anything you want to test here
-        StateManager.Instance.GcCollect(force: true);
+        StateManager.Instance.GcCollect();
     }
 
     [Command("test2_srt", "SpeedrunTool debug test")]

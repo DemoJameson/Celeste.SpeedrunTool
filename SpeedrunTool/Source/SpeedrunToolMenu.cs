@@ -147,28 +147,7 @@ public static class SpeedrunToolMenu {
                 }));
             AddDescription(preCloneMode, subMenu, menu, Dialog.Clean(DialogIds.PreCloneModeDescription));
 
-            TextMenu.Item gcAfterLoad;
-            TextMenu.Item gcThreshold_WhenLoad;
             TextMenu.Item gcAfterClear;
-            subMenu.Add(gcAfterLoad = new TextMenu.OnOff(Dialog.Clean(DialogIds.GcAfterLoadState), ModSettings.GcAfterLoadState).Change(b =>
-                ModSettings.GcAfterLoadState = b));
-            AddDescription(gcAfterLoad, subMenu, menu, Dialog.Clean(DialogIds.GcLoadDescription));
-
-            subMenu.Add(gcThreshold_WhenLoad = new EnumerableSliderCompact<int>(
-                Dialog.Clean(DialogIds.GcMemoryThreshold),
-                new Dictionary<int, string>() {
-                    [1] = Dialog.Clean(DialogIds.Always),
-                    [2] = "1.0 GB", [3] = "1.5 GB", [4] = "2.0 GB", [5] = "2.5 GB", [6] = "3.0 GB", [7] = "3.5 GB", [8] = "4.0 GB", [9] = "4.5 GB",
-                    [10] = "5.0 GB", [11] = "5.5 GB", [12] = "6.0 GB", [13] = "6.5 GB", [14] = "7.0 GB", [15] = "7.5 GB", [16] = "8.0 GB"
-                },
-                ModSettings.Doubled_GcMemoryThreshold)
-                .Change(b => {
-                    ModSettings.Doubled_GcMemoryThreshold = b;
-                    SpeedrunToolSettings.SetGcMemoryThreshold(b);
-                })
-            );
-            AddDescription(gcThreshold_WhenLoad, subMenu, menu, Dialog.Clean(DialogIds.GcThresholdDescription));
-
             subMenu.Add(gcAfterClear = new TextMenu.OnOff(Dialog.Clean(DialogIds.GcAfterClearState), ModSettings.GcAfterClearState).Change(b =>
                 ModSettings.GcAfterClearState = b));
             AddDescription(gcAfterClear, subMenu, menu, Dialog.Clean(DialogIds.GcClearDescription));

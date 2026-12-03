@@ -132,6 +132,13 @@ public static class SpeedrunToolMenu {
                 ModSettings.FreezeAfterLoadStateType).Change(b =>
                 ModSettings.FreezeAfterLoadStateType = b));
 
+            TextMenu.Item loadTransition;
+            subMenu.Add(loadTransition = new EnumerableSliderCompact<LoadTransitionType>(
+                Dialog.Clean(DialogIds.LoadTransition),
+                CreateEnumerableOptions<LoadTransitionType>(),
+                ModSettings.LoadTransition).Change(b => ModSettings.LoadTransition = b));
+            AddDescription(loadTransition, subMenu, menu, Dialog.Clean(DialogIds.LoadTransitionDescription));
+
             TextMenu.Item screenWipeSpeed;
             subMenu.Add(screenWipeSpeed = new EnumerableSliderCompact<ScreenWipeSpeedType>(
                 Dialog.Clean(DialogIds.ScreenWipeSpeed),

@@ -1,4 +1,4 @@
-# ================================== Common ==================================
+﻿# ================================== Common ==================================
 SPEEDRUN_TOOL_ON= 开
 SPEEDRUN_TOOL_OFF= 关
 SPEEDRUN_TOOL_ALL= 全部
@@ -33,6 +33,10 @@ SPEEDRUN_TOOL_DISPLAY_ROOM_GOLD=           破纪录时以金色显示
 SPEEDRUN_TOOL_FREEZE_AFTER_SAVE_LOAD_STATE=存读档后冻结游戏
 SPEEDRUN_TOOL_SCREEN_WIPE_SPEED=           黑屏过场速度
 SPEEDRUN_TOOL_SCREEN_WIPE_SPEED_DESCRIPTION=存档/读档后黑屏过场的速度. 越快越省时间, 也越容易看到读档卡顿.
+SPEEDRUN_TOOL_LOAD_TRANSITION=             读档转场
+SPEEDRUN_TOOL_LOAD_TRANSITION_DESCRIPTION=读档后播放的转场. 直接淡入会在读档期间把镜头从死亡位置移到存档位置（同房间）, 再溶解到真实渲染; 跨房间仍用黑屏过场. 需要读档后冻结.
+SPEEDRUN_TOOL_SCREEN_WIPE=                 黑屏过场
+SPEEDRUN_TOOL_FADE=                        直接淡入
 SPEEDRUN_TOOL_NORMAL=                      正常
 SPEEDRUN_TOOL_FAST=                        快
 SPEEDRUN_TOOL_FASTER=                      更快

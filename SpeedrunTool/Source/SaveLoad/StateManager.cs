@@ -284,6 +284,12 @@ public sealed partial class StateManager {
         // Same chapter: the current Level already owns the map data, tilesets and area resources of
         // the saved state, so the historical in-place restore is both safe and fastest.
         if (LoadStateRouteDecider.Decide(level is not null, IsSameTargetArea(level?.Session, savedLevel?.Session)) == LoadStateRoute.Direct) {
+            // Fade transition: pre-render the camera path, then clone right away -- the vendored cloner
+            // presents crops of that atlas while it blocks (see StateManager.FadeTransition.cs).
+            if (!tas && UseFadeTransition() && TryLoadWithFadeTransition(level, out popup)) {
+                return true;
+            }
+
             return LoadStateCore(level, tas, mergeTimeAndDeaths: true, out popup);
         }
 
@@ -304,6 +310,26 @@ public sealed partial class StateManager {
         }
 
         return BeginPendingLoad(out popup);
+    }
+
+    /// <summary>
+    /// Runs the load inside the fade transition: build the atlas, arm the cloner hook, and run the normal
+    /// clone immediately. Returns false (with <paramref name="popup"/> untouched) when this load cannot
+    /// use the transition, so the caller falls back to the usual path.
+    /// </summary>
+    private bool TryLoadWithFadeTransition(Level level, out string popup) {
+        popup = "";
+        if (!FadeTransition.Begin(level, out string reason)) {
+            Logger.Info("SpeedrunTool/LoadState", $"Fade transition: not used ({reason})");
+            return false;
+        }
+
+        try {
+            return LoadStateCore(level, tas: false, mergeTimeAndDeaths: true, out popup);
+        }
+        finally {
+            FadeTransition.End();
+        }
     }
 
     /// <summary>
@@ -406,6 +432,8 @@ public sealed partial class StateManager {
     /// </summary>
     private void RecoverFromFailedLoad(Level level, bool levelWasUnloaded) {
         Logger.Warn("SpeedrunTool/LoadState", "Recovering from a failed load...");
+        // A failed load must not leave a half-rendered transition behind.
+        FadeTransition.End();
         State = State.None;
         freezeType = FreezeType.None;
         Engine.FreezeTimer = 0f;

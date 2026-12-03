@@ -45,6 +45,10 @@ public static class DialogIds {
     public const string ToggleFreezeMode = "SPEEDRUN_TOOL_TOGGLE_FREEZE_MODE";
     public const string ScreenWipeSpeed = "SPEEDRUN_TOOL_SCREEN_WIPE_SPEED";
     public const string ScreenWipeSpeedDescription = "SPEEDRUN_TOOL_SCREEN_WIPE_SPEED_DESCRIPTION";
+    public const string LoadTransition = "SPEEDRUN_TOOL_LOAD_TRANSITION";
+    public const string LoadTransitionDescription = "SPEEDRUN_TOOL_LOAD_TRANSITION_DESCRIPTION";
+    public const string ScreenWipe = "SPEEDRUN_TOOL_SCREEN_WIPE";
+    public const string Fade = "SPEEDRUN_TOOL_FADE";
     public const string Normal = "SPEEDRUN_TOOL_NORMAL";
     public const string Fast = "SPEEDRUN_TOOL_FAST";
     public const string Faster = "SPEEDRUN_TOOL_FASTER";

@@ -1,3 +1,5 @@
+using Microsoft.Xna.Framework.Graphics;
+
 namespace Celeste.Mod.SpeedrunTool.SaveLoad;
 
 /// <summary>
@@ -15,7 +17,7 @@ public sealed partial class StateManager {
     }
 
     private void DoScreenWipe(Level level) {
-        level.DoScreenWipe(true, () => {
+        Action onComplete = () => {
             // The player can move again as soon as the freeze ends, so nothing may still be cloning by
             // then (AGENTS.md §16: no background work after the operation). The pre-clone was started
             // before the wipe and the wipe is long enough that this join is free; it is also the last
@@ -27,10 +29,32 @@ public sealed partial class StateManager {
             else {
                 pendingOffUnfreeze = true;
             }
-        });
+        };
+
+        if (freezeType == FreezeType.Load && UseFadeTransition()) {
+            // Post-clone half: keep the camera moving and dissolve the last presented crop into the real
+            // render. Without an atlas (another room, atlas failure) the area's wipe is used as before.
+            FadeAtlas atlas = FadeTransition.TakeAtlas();
+            if (atlas != null) {
+                new FadeHandoverWipe(level, atlas, FadeTransition.CameraAt(FadeTransition.Progress), onComplete);
+                return;
+            }
+        }
+
+        level.DoScreenWipe(true, onComplete);
 
         ApplyScreenWipeSpeed(level);
     }
+
+    /// <summary>
+    /// Whether a load should play the "direct fade" transition instead of the area's screen wipe.
+    /// It needs the post-load freeze: the camera glide must not fight the game's own camera, and the
+    /// transition is driven by the freeze (see <see cref="FadeLoadTransition"/>). With the freeze set
+    /// to Off the wipe keeps its historical behaviour.
+    /// </summary>
+    private static bool UseFadeTransition() =>
+        ModSettings.LoadTransition == LoadTransitionType.Fade
+        && ModSettings.FreezeAfterLoadStateType != FreezeAfterSaveLoadStateType.Off;
 
     /// <summary>
     /// 按 <see cref="SpeedrunToolSettings.ScreenWipeSpeed"/> 缩短 SRT 自己触发的黑屏过场。

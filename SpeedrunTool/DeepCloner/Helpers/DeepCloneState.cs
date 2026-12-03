@@ -33,8 +33,24 @@ namespace Force.DeepCloner.Helpers {
             return _loops.TryGetValue(from, out object to) ? to : null;
         }
 
+        /// <summary>
+        /// Optional progress hook: called from <see cref="AddKnownRef"/> every <see cref="TickInterval"/>
+        /// cloned objects. Used by the load transition to keep presenting frames while the clone blocks
+        /// the game thread (the clone itself cannot render anything).
+        /// </summary>
+        public static Action Tick;
+
+        /// <summary>Number of cloned objects between two <see cref="Tick"/> invocations.</summary>
+        public static int TickInterval = 256;
+
+        private int tickCounter;
+
         public void AddKnownRef(object from, object to) {
             _loops[from] = to;
+            if (Tick != null && ++tickCounter >= TickInterval) {
+                tickCounter = 0;
+                Tick();
+            }
         }
 
         public void Clear() {

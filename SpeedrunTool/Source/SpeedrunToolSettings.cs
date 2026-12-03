@@ -132,6 +132,15 @@ public class SpeedrunToolSettings : EverestModuleSettings {
     /// </summary>
     public ScreenWipeSpeedType ScreenWipeSpeed { get; set; } = ScreenWipeSpeedType.Fast;
 
+    /// <summary>
+    /// What plays after a load. <see cref="LoadTransitionType.ScreenWipe"/> keeps the area's black
+    /// screen wipe (the historical behaviour, and what TAS runs were recorded on).
+    /// <see cref="LoadTransitionType.Fade"/> replaces it with a fixed 200 ms transition: the camera
+    /// glides from the death position to the savestate when both are in the same room, otherwise the
+    /// screen fades in from black for 200 ms. Only used when the game is frozen after the load.
+    /// </summary>
+    public LoadTransitionType LoadTransition { get; set; } = LoadTransitionType.ScreenWipe;
+
     public bool GcAfterClearState { get; set; } = true;
     /// <summary>
     /// Also restore time, deaths and the monotonic dash/jump/wall-jump counters. The serialized
@@ -307,6 +316,11 @@ public enum ScreenWipeSpeedType {
     Fast,
     Faster,
     Instant
+}
+
+public enum LoadTransitionType {
+    ScreenWipe,
+    Fade
 }
 
 public enum PreCloneMode {

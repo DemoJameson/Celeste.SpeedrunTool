@@ -1,4 +1,4 @@
-# ================================== Common ==================================
+﻿# ================================== Common ==================================
 SPEEDRUN_TOOL_ON=  ON
 SPEEDRUN_TOOL_OFF= OFF
 SPEEDRUN_TOOL_ALL= ALL
@@ -33,6 +33,10 @@ SPEEDRUN_TOOL_DISPLAY_ROOM_GOLD=           Gold Timer when Best Room Time
 SPEEDRUN_TOOL_FREEZE_AFTER_SAVE_LOAD_STATE=Pause Game after Save/Load
 SPEEDRUN_TOOL_SCREEN_WIPE_SPEED=           Screen Wipe Speed
 SPEEDRUN_TOOL_SCREEN_WIPE_SPEED_DESCRIPTION=Speed of the black screen wipe after save/load. Faster settings look quicker but show the load stutter more.
+SPEEDRUN_TOOL_LOAD_TRANSITION=             Load Transition
+SPEEDRUN_TOOL_LOAD_TRANSITION_DESCRIPTION=What plays after a load. Direct Fade is a fixed 200 ms fade: the camera glides from where you died to the savestate (same room), or the screen fades in from black (another room). Needs the post-load freeze.
+SPEEDRUN_TOOL_SCREEN_WIPE=                 Screen Wipe
+SPEEDRUN_TOOL_FADE=                        Direct Fade (200 ms)
 SPEEDRUN_TOOL_NORMAL=                      Normal
 SPEEDRUN_TOOL_FAST=                        Fast
 SPEEDRUN_TOOL_FASTER=                      Faster

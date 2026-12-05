@@ -10,7 +10,7 @@ namespace Celeste.Mod.SpeedrunTool.MoreSaveSlotsUI;
 internal partial class Snapshot {
 
     internal static void RequireCaptureSnapshot(string slot) {
-        if (!LegalNames.Contains(slot)) {
+        if (!LegalNames.Contains(slot) || !Hotkey.ToggleSaveLoadUI.GetHotkeyConfig().IsBound) {
             return;
         }
         DemandingSlot = slot;

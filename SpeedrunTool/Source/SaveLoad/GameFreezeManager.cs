@@ -57,7 +57,11 @@ internal static class GameFreezeManager {
     private static void RefreshUnfreezeInputs() {
         // 每次重置游戏键位后、以及 TAS 读档替换了 Input 对象后，这些 VirtualInput 都可能变成新对象。
         // TAS 读档不会触发 Input.OnInitialize，所以在每次抓快照前也重新取一遍。
-        unfreezeInputs = [Input.Dash, Input.Jump, Input.Grab, Input.MoveX, Input.MoveY, Input.Dash, Input.Aim, Input.Pause, Input.CrouchDash];
+        // 除了游戏内动作，菜单的确认/取消也要能解冻：存/读档的长帧可能触发一个按长帧暂停的
+        // 第三方 mod，在冻结期间弹出暂停菜单，而那时 Level.Update 被跳过，菜单自己收不到输入。
+        // 让 MenuConfirm/ESC 也能结束冻结，解冻后 Level.Update 恢复，菜单才能正常关闭。
+        unfreezeInputs = [Input.Dash, Input.Jump, Input.Grab, Input.MoveX, Input.MoveY, Input.Aim, Input.Pause,
+            Input.CrouchDash, Input.MenuConfirm, Input.ESC];
     }
 
     private static void Input_OnInitialize() {

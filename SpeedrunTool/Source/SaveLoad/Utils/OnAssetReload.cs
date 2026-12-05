@@ -17,11 +17,11 @@ internal static class OnAssetReload {
             .GetMethodInfo(nameof(AssetReloadHelper.Do), [typeof(string), typeof(Func<bool, Task>), typeof(bool), typeof(bool)]);
         if (doMethod is null) {
             Logger.Warn("SpeedrunTool/OnAssetReload",
-                "AssetReloadHelper.Do was not found; the snapshot UI will not be closed before a hot reload.");
+                "AssetReloadHelper.Do was not found; the slot preview UI will not be closed before a hot reload.");
         }
         else {
             doMethod.ILHook((cursor, _) => {
-                cursor.EmitDelegate(MoreSaveSlotsUI.SnapshotUI.Close);
+                cursor.EmitDelegate(MoreSaveSlotsUI.SlotPreviewUI.Close);
             });
         }
     }

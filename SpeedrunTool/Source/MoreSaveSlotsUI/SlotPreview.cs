@@ -7,48 +7,56 @@ using System.Collections.Generic;
 using System.Linq;
 
 namespace Celeste.Mod.SpeedrunTool.MoreSaveSlotsUI;
-internal partial class Snapshot {
+internal partial class SlotPreview {
 
-    internal static void RequireCaptureSnapshot(string slot) {
-        if (!LegalNames.Contains(slot)) {
+    internal static void RequestPreviewCapture(string slot) {
+        if (!LegalNames.Contains(slot) || !Hotkey.ToggleSaveLoadUI.GetHotkeyConfig().IsBound) {
             return;
         }
-        DemandingSlot = slot;
-        ScheduledCaptureSnapshots = true;
+        PendingSlot = slot;
+        PreviewCapturePending = true;
         captureWaitFrames = 0;
+        preHudCaptureWaitFrames = 0;
     }
 
-    internal static void RemoveSnapshot(string slot) {
-        if (SnapshotsDict.TryGetValue(slot, out Snapshot snap)) {
-            snap.IsSaved = false;
-            snap.snapshotTex?.Dispose();
-            snap.snapshotTex = null;
+    internal static void RemovePreview(string slot) {
+        if (Previews.TryGetValue(slot, out SlotPreview preview)) {
+            preview.IsSaved = false;
+            preview.thumbnailTex?.Dispose();
+            preview.thumbnailTex = null;
         }
-        ScheduledCaptureSnapshots = false; // avoid this field still somehow being true
+        CancelPendingCapture();
     }
-
     internal static void ClearAll() {
+        CancelPendingCapture();
         DisposeAllTextures();
-        SnapshotsDict.Clear();
-        SnapshotUI.Close();
+        Previews.Clear();
+        SlotPreviewUI.Close();
     }
 
-    // The snapshot textures are unmanaged GPU resources: dropping the dictionary is not
+    private static void CancelPendingCapture() {
+        PendingSlot = null;
+        PreviewCapturePending = false;
+        captureWaitFrames = 0;
+        preHudCaptureWaitFrames = 0;
+    }
+
+    // The preview textures are unmanaged GPU resources: dropping the dictionary is not
     // enough, every texture has to be disposed explicitly or it leaks VRAM on clear/reload.
     internal static void DisposeAllTextures() {
-        foreach (Snapshot snapshot in SnapshotsDict.Values) {
-            snapshot.snapshotTex?.Dispose();
-            snapshot.snapshotTex = null;
+        foreach (SlotPreview preview in Previews.Values) {
+            preview.thumbnailTex?.Dispose();
+            preview.thumbnailTex = null;
         }
     }
 
-    internal static Dictionary<string, Snapshot> SnapshotsDict = [];
+    internal static Dictionary<string, SlotPreview> Previews = [];
 
     internal static string[] LegalNames = new string[10];
 
-    public Snapshot(string name) { snapshotTex = null; Name = name; IsSaved = true; }
+    public SlotPreview(string name) { thumbnailTex = null; Name = name; IsSaved = true; }
 
-    private Texture2D snapshotTex;
+    private Texture2D thumbnailTex;
 
     internal string Name;
 
@@ -58,11 +66,11 @@ internal partial class Snapshot {
 
     internal bool IsSaved;
 
-    internal static bool ScheduledCaptureSnapshots = false;
+    internal static bool PreviewCapturePending = false;
 
-    internal static string DemandingSlot;
+    internal static string PendingSlot;
 
-    // Thumbnails are only ever drawn inside ~1/3 of the screen (SnapshotUI), so storing a
+    // Thumbnails are only ever drawn inside ~1/3 of the screen (SlotPreviewUI), so storing a
     // full-resolution texture per slot wastes a lot of VRAM: 1920x1080 = 8.3 MB per slot,
     // ~75 MB for all 9 slots. Downscaling to at most this long edge keeps the UI crisp
     // while using ~0.5 MB per slot.
@@ -84,10 +92,14 @@ internal partial class Snapshot {
     // was cleared but never composed yields a fully transparent buffer, which is how MotionSmoothing
     // turned every thumbnail into an empty cell. Sampling every Nth pixel keeps this to a few thousand
     // reads instead of two million, which matters because it runs on the save frame.
-    private static bool HasVisibleContent(Color[] buffer, int count) {
+    private static bool HasVisibleContent(Color[] buffer, int count, bool acceptRgbOnly) {
         int step = Math.Max(1, count / 4096);
         for (int i = 0; i < count; i += step) {
-            if (buffer[i].A != 0) {
+            Color c = buffer[i];
+            // The back buffer's final composite can have RGB without alpha. The Level buffer keeps
+            // the master's strict alpha check: transparency is its fallback signal (an opaque
+            // background alone can still look non-empty, but that is existing behaviour).
+            if (c.A != 0 || (acceptRgbOnly && (c.R != 0 || c.G != 0 || c.B != 0))) {
                 return true;
             }
         }
@@ -95,7 +107,7 @@ internal partial class Snapshot {
         return false;
     }
 
-    private static void CaptureSnapshots(Level level, Snapshot instance) {
+    private static void CaptureThumbnail(Level level, SlotPreview instance) {
         // codes are modified from AssetReloadHelper
         GraphicsDevice graphicsDevice = Engine.Instance.GraphicsDevice;
         Viewport viewport = Engine.Viewport;
@@ -104,6 +116,7 @@ internal partial class Snapshot {
         int height = viewport.Height;
         bool success = true;
         bool renderedHere = false;
+        bool opaqueThumbnail = false;
         try {
             graphicsDevice.Viewport = viewport;
             bool useBackBuffer = RenderTargetModLoaded;
@@ -131,11 +144,16 @@ internal partial class Snapshot {
                 height = levelBuffer.Height;
                 EnsureBufferSize(ref readbackBuffer, width * height);
                 levelBuffer.GetData(readbackBuffer, 0, width * height);
-                captured = HasVisibleContent(readbackBuffer, width * height);
+                captured = HasVisibleContent(readbackBuffer, width * height, acceptRgbOnly: false);
                 Debug_ReportEmptyLevelBuffer(width, height, captured);
             }
 
             if (!captured) {
+                if (levelBuffer is not null) {
+                    Logger.Info("SpeedrunTool/SlotPreview",
+                        "GameplayBuffers.Level had no alpha content; falling back to the back buffer.");
+                }
+
                 // The level buffer can be a scratch target another mod cleared but never composed.
                 // MotionSmoothing does exactly that: it renders the level into its own hires buffers
                 // and flushes GameplayBuffers.Level with Clear(Color.Transparent), so the read above
@@ -146,18 +164,19 @@ internal partial class Snapshot {
                 height = viewport.Height;
                 EnsureBufferSize(ref readbackBuffer, width * height);
                 graphicsDevice.GetBackBufferData(viewport.Bounds, readbackBuffer, 0, width * height);
-                captured = HasVisibleContent(readbackBuffer, width * height);
+                captured = HasVisibleContent(readbackBuffer, width * height, acceptRgbOnly: true);
+                opaqueThumbnail = true;
             }
 
             if (!captured) {
-                // Nothing worth keeping: leave snapshotTex null so the UI reports "Snapshot Not Found"
+                // Nothing worth keeping: leave thumbnailTex null so the UI reports "Preview Not Found"
                 // instead of showing a blank cell that looks like a saved but broken state.
                 success = false;
                 Debug_ReportNoUsableFrame();
             }
         }
         catch (Exception e) {
-            Logger.Warn("SpeedrunTool", "Failed to render original scene for SpeedrunTool snapshot:");
+            Logger.Warn("SpeedrunTool", "Failed to render original scene for SpeedrunTool preview:");
             Logger.LogDetailed(e, "SpeedrunTool");
             success = false;
         }
@@ -173,9 +192,9 @@ internal partial class Snapshot {
             }
         }
 
-        instance.snapshotTex?.Dispose();
+        instance.thumbnailTex?.Dispose();
         if (!success || width <= 0 || height <= 0) {
-            instance.snapshotTex = null;
+            instance.thumbnailTex = null;
             return;
         }
 
@@ -193,29 +212,39 @@ internal partial class Snapshot {
             int thumbnailRow = y * thumbnailWidth;
             for (int x = 0; x < thumbnailWidth; x++) {
                 int sourceX = Math.Min(width - 1, x * scale + halfScale);
-                thumbnailBuffer[thumbnailRow + x] = readbackBuffer[sourceRow + sourceX];
+                Color color = readbackBuffer[sourceRow + sourceX];
+                // The back-buffer readback may lose the alpha channel; keep black pixels opaque.
+                if (opaqueThumbnail) {
+                    color.A = 255;
+                }
+                thumbnailBuffer[thumbnailRow + x] = color;
             }
         }
 
-        instance.snapshotTex = new Texture2D(graphicsDevice, thumbnailWidth, thumbnailHeight, mipMap: false, SurfaceFormat.Color);
-        instance.snapshotTex.SetData(thumbnailBuffer, 0, thumbnailWidth * thumbnailHeight);
+        instance.thumbnailTex = new Texture2D(graphicsDevice, thumbnailWidth, thumbnailHeight, mipMap: false, SurfaceFormat.Color);
+        instance.thumbnailTex.SetData(thumbnailBuffer, 0, thumbnailWidth * thumbnailHeight);
     }
 
 
     [Load]
     private static void Load() {
-        On.Celeste.Level.Render += CaptureSnapshotsAfterRender;
+        On.Celeste.Level.Render += CaptureThumbnailAfterRender;
     }
 
     [Unload]
     private static void Unload() {
-        On.Celeste.Level.Render -= CaptureSnapshotsAfterRender;
+        On.Celeste.Level.Render -= CaptureThumbnailAfterRender;
+        if (backBufferHooksInstalled) {
+            On.Celeste.HiresRenderer.Render -= CaptureBeforeHudRenderer;
+            backBufferHooksInstalled = false;
+        }
+        renderTargetModLoaded = null;
+        CancelPendingCapture();
         DisposeAllTextures();
-        SnapshotsDict.Clear();
+        Previews.Clear();
         // Do not keep the full-screen readback buffer (8.3 MB at 1080p) alive across reloads.
         readbackBuffer = null;
         thumbnailBuffer = null;
-        captureWaitFrames = 0;
     }
 
     [Initialize]
@@ -224,8 +253,25 @@ internal partial class Snapshot {
             LegalNames[i] = SaveSlotsManager.GetSlotName(i);
         }
         LegalNames[0] = "DONT_USE_IT";
+
+        if (RenderTargetModLoaded) {
+            InstallBackBufferHooks();
+        }
+    }
+
+    private static void InstallBackBufferHooks() {
+        if (backBufferHooksInstalled) {
+            return;
+        }
+
+        // MotionSmoothing forces the preview onto the back buffer; capture from the HUD renderer
+        // (NoInlining) before it draws, otherwise the thumbnail contains the live HUD.
+        On.Celeste.HiresRenderer.Render += CaptureBeforeHudRenderer;
+        backBufferHooksInstalled = true;
+        Logger.Info("SpeedrunTool/SlotPreview", "Back-buffer snapshots will be captured before the main HUD is drawn.");
     }
     private static int captureWaitFrames;
+    private static int preHudCaptureWaitFrames;
 
     // MotionSmoothing (and anything else that renders the level through its own buffers) leaves
     // GameplayBuffers.Level holding the last intermediate pass rather than the composed frame: a flat
@@ -234,18 +280,72 @@ internal partial class Snapshot {
     // a mod is loaded the back buffer -- which always holds what the player sees -- is the source.
     // The price is the colour grade in the preview.
     private static bool? renderTargetModLoaded;
+    private static bool backBufferHooksInstalled;
 
     private static bool RenderTargetModLoaded {
         get {
+            // Module presence, not the current rendering mode: MotionSmoothing loaded but Off
+            // still uses the back buffer (and accepts the colour-grade loss in the preview).
             renderTargetModLoaded ??= Everest.Modules?.Any(module => module.Metadata?.Name == "MotionSmoothing") == true;
             return renderTargetModLoaded.Value;
         }
     }
 
-    private static void CaptureSnapshotsAfterRender(On.Celeste.Level.orig_Render orig, Level self) {
+    // Called from HiresRenderer.Render, after the level is composed and before HudRenderer draws
+    // the main HUD. TagsExt.SubHUD content (not the main HUD) may still be in the frame. Only used
+    // on the back-buffer path; the GameplayBuffers.Level path is still captured after Level.Render.
+    private static void CaptureThumbnailBeforeHud() {
+        if (!PreviewCapturePending || !RenderTargetModLoaded
+            || Engine.Scene is not Level level) {
+            return;
+        }
+
+        // Same waits as the normal capture: no wipe, no preview grid in the frame. Keep a
+        // separate counter from the after-render path; one frame must not advance both.
+        if (level.Wipe is not null && preHudCaptureWaitFrames < 180) {
+            preHudCaptureWaitFrames++;
+            return;
+        }
+
+        if (SlotPreviewUI.OnScreen) {
+            return;
+        }
+
+        preHudCaptureWaitFrames = 0;
+        Debug_AssertNoUnknownRendererHookers();
+        PreviewCapturePending = false;
+        CaptureAndStore(level);
+        Logger.Info("SpeedrunTool/SlotPreview", "Captured back-buffer preview before the main HUD.");
+    }
+
+    private static void CaptureBeforeHudRenderer(On.Celeste.HiresRenderer.orig_Render orig,
+        HiresRenderer self, Scene scene) {
+        CaptureThumbnailBeforeHud();
+        orig(self, scene);
+    }
+
+    private static void CaptureAndStore(Level level) {
+        string slot = PendingSlot;
+        if (slot is null) {
+            return;
+        }
+
+        SlotPreview preview = new(slot);
+        CaptureThumbnail(level, preview);
+
+        // Re-saving into the same slot replaces the dictionary entry: dispose the texture of
+        // the preview being replaced, otherwise every save leaks one texture.
+        if (Previews.TryGetValue(slot, out SlotPreview previous) && previous != preview) {
+            previous.thumbnailTex?.Dispose();
+            previous.thumbnailTex = null;
+        }
+        Previews[slot] = preview;
+    }
+
+    private static void CaptureThumbnailAfterRender(On.Celeste.Level.orig_Render orig, Level self) {
         orig(self);
 
-        if (!ScheduledCaptureSnapshots) {
+        if (!PreviewCapturePending) {
             return;
         }
 
@@ -257,37 +357,37 @@ internal partial class Snapshot {
             return;
         }
 
+        // The pre-HUD hook can be skipped when HudRenderer is not drawn for the frame; don't
+        // fall back to a frame that already has the snow overlay on top of the level. Only the
+        // back-buffer path can contain HiresSnow; the Level-buffer path must not wait for it.
+        if (RenderTargetModLoaded && self.HiresSnow is not null && captureWaitFrames < 180) {
+            captureWaitFrames++;
+            return;
+        }
+
         // Same for the slot UI: saving from this grid and capturing right away stored the grid itself.
         // Skip while it is on screen and capture on the first frame after it closes -- the game is
         // frozen until the save finishes, so the scene is still the one that was saved.
-        if (SnapshotUI.OnScreen) {
+        if (SlotPreviewUI.OnScreen) {
             return;
         }
 
         captureWaitFrames = 0;
 
         Debug_AssertNoUnknownRendererHookers();
-        ScheduledCaptureSnapshots = false; // immediately clear it so there won't be an infinite loop
-        Snapshot snapshot = new(DemandingSlot);
-        CaptureSnapshots(self, snapshot);
-        // Re-saving into the same slot replaces the dictionary entry: dispose the texture of
-        // the snapshot being replaced, otherwise every save leaks one texture.
-        if (SnapshotsDict.TryGetValue(DemandingSlot, out Snapshot previous) && previous != snapshot) {
-            previous.snapshotTex?.Dispose();
-            previous.snapshotTex = null;
-        }
-        SnapshotsDict[DemandingSlot] = snapshot;
+        PreviewCapturePending = false; // immediately clear it so there won't be an infinite loop
+        CaptureAndStore(self);
     }
 
     internal void RenderContent(float x1, float y1, float x2, float y2, float alpha, bool highlight) {
         bool hasSnapshot = true;
         Vector2 scale = Vector2.One;
-        if (snapshotTex is null) {
+        if (thumbnailTex is null) {
             hasSnapshot = false;
         }
         else {
-            int w = snapshotTex.Width;
-            int h = snapshotTex.Height;
+            int w = thumbnailTex.Width;
+            int h = thumbnailTex.Height;
             if (w <= 0 || h <= 0) {
                 hasSnapshot = false;
             }
@@ -302,10 +402,10 @@ internal partial class Snapshot {
         }
         else if (!hasSnapshot) {
             Draw.Rect(new Rectangle((int)x1, (int)y1, (int)(x2 - x1), (int)(y2 - y1)), RectColor * alpha);
-            DrawText("Snapshot   Not   Found", 0.4f);
+            DrawText("Preview   Not   Found", 0.4f);
         }
         else {
-            Draw.SpriteBatch.Draw(snapshotTex, new Vector2(x1, y1), null, SnapshotColor * alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            Draw.SpriteBatch.Draw(thumbnailTex, new Vector2(x1, y1), null, ThumbnailColor * alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         Draw.HollowRect(new Rectangle((int)x1, (int)y1, (int)(x2 - x1), (int)(y2 - y1)), (highlight ? HighlightRectColor : HollowRectColor) * alpha);
@@ -318,7 +418,7 @@ internal partial class Snapshot {
 
     private const float Stroke = 1f;
 
-    private static readonly Color SnapshotColor = new Color(1f, 1f, 0.8f);
+    private static readonly Color ThumbnailColor = new Color(1f, 1f, 0.8f);
 
     private static readonly Color TextColor = Color.White;
 
@@ -335,7 +435,7 @@ internal partial class Snapshot {
     private static readonly Color HighlightRectColor = Color.Gold;
 }
 
-internal static class SnapshotUI {
+internal static class SlotPreviewUI {
 
     [Load]
     private static void Load() {
@@ -358,9 +458,9 @@ internal static class SnapshotUI {
         SaveLoadAction.InternalSafeAdd(saveState: (_, _) => Close(), loadState: (_, _) => Close());
     }
 
-    internal static Dictionary<string, Snapshot> Dict => Snapshot.SnapshotsDict;
+    internal static Dictionary<string, SlotPreview> Dict => SlotPreview.Previews;
 
-    internal static string[] Slots => Snapshot.LegalNames;
+    internal static string[] Slots => SlotPreview.LegalNames;
 
     #region AnimConfig
     private static bool tabIn = false;
@@ -410,17 +510,17 @@ internal static class SnapshotUI {
     private static void ConfigAllSnapshots() {
         for (int i = 1; i <= 9; i++) {
             string name = Slots[i];
-            Snapshot snap;
-            if (Dict.TryGetValue(name, out Snapshot s)) {
-                snap = s;
+            SlotPreview preview;
+            if (Dict.TryGetValue(name, out SlotPreview s)) {
+                preview = s;
             }
             else {
-                snap = new Snapshot(name);
-                snap.IsSaved = SaveSlotsManager.IsSaved(name);
-                Dict[name] = snap;
+                preview = new SlotPreview(name);
+                preview.IsSaved = SaveSlotsManager.IsSaved(name);
+                Dict[name] = preview;
             }
-            snap.xPercent = ((i - 1) % 3) * (WidthPercent + WidthPaddingPercent) + WidthPaddingPercent;
-            snap.yPercent = ((i - 1) / 3) * (HeightPercent + HeightPaddingPercent) + HeightPaddingPercent;
+            preview.xPercent = ((i - 1) % 3) * (WidthPercent + WidthPaddingPercent) + WidthPaddingPercent;
+            preview.yPercent = ((i - 1) / 3) * (HeightPercent + HeightPaddingPercent) + HeightPaddingPercent;
         }
         int num = Math.Clamp(PeriodicTableOfSlots.CurrentSlotIndex, 1, 9);
         highlight = Slots[num];
@@ -511,7 +611,7 @@ internal static class SnapshotUI {
                 bool allow = StateManager.AllowSaveLoadWhenWaiting;
                 StateManager.AllowSaveLoadWhenWaiting = true;
                 try {
-                    // The snapshot UI freezes Engine.Update before Scene.AfterUpdate runs. A pending
+                    // The preview UI freezes Engine.Update before Scene.AfterUpdate runs. A pending
                     // (cross-chapter) load defers LevelEnter.Go to Scene.OnEndOfFrame, so close the UI
                     // first or that deferred switch can never fire.
                     Close();
@@ -602,12 +702,12 @@ internal static class SnapshotUI {
 
         TitleRender("SPEEDRUN TOOL", MathHelper.Lerp(TitleY1, TitleY2, yAnim));
 
-        foreach (Snapshot snap in Dict.Values) {
-            if (snap.Name == highlight) {
-                PercentRender(snap, snap.xPercent, snap.yPercent + yAnim + MathF.Sin(yWiggleTimer) * 0.003f, true);
+        foreach (SlotPreview preview in Dict.Values) {
+            if (preview.Name == highlight) {
+                PercentRender(preview, preview.xPercent, preview.yPercent + yAnim + MathF.Sin(yWiggleTimer) * 0.003f, true);
             }
             else {
-                PercentRender(snap, snap.xPercent, snap.yPercent + yAnim, false);
+                PercentRender(preview, preview.xPercent, preview.yPercent + yAnim, false);
             }
         }
 
@@ -622,11 +722,11 @@ internal static class SnapshotUI {
             ActiveFont.DrawOutline(text, new Vector2(x, y), new Vector2(0.5f, 0f), new Vector2(height / ActiveFont.Measure(text).Y), TextColor * titleAlpha, Stroke, StrokeColor * titleAlpha);
         }
 
-        void PercentRender(Snapshot snapshot, float xPercent, float yPercent, bool highlight) {
+        void PercentRender(SlotPreview preview, float xPercent, float yPercent, bool highlight) {
             if (xPercent >= 1f || xPercent <= -WidthPercent || yPercent >= 1f || yPercent <= -HeightPercent) {
                 return;
             }
-            snapshot.RenderContent(
+            preview.RenderContent(
                 MathHelper.Lerp(minX, maxX, xPercent),
                 MathHelper.Lerp(minY, maxY, yPercent),
                 MathHelper.Lerp(minX, maxX, xPercent + WidthPercent),

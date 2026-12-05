@@ -249,7 +249,7 @@ internal static class GameFreezeManager {
     #endregion
 
 
-    #region Freeze_SnapshotUI
+    #region Freeze_SlotPreviewUI
 
     private static void IL_Engine_Update(ILContext il) {
         ILCursor cursor = new(il);
@@ -269,13 +269,13 @@ internal static class GameFreezeManager {
             return false;
         }
         if (TasUtils.Running) {
-            SnapshotUI.Close();
+            SlotPreviewUI.Close();
             return false;
         }
-        if (!SnapshotUI.OnScreen) {
+        if (!SlotPreviewUI.OnScreen) {
             return false;
         }
-        SnapshotUI.Update();
+        SlotPreviewUI.Update();
         UpdateMessageWhenWaiting(level);
 
         return true;

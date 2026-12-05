@@ -6,7 +6,7 @@ public static class PopupMessageUtils {
         if (ActiveFont.Font is null) {
             return;
         }
-        if (ModSettings.PopupMessageStyle == PopupMessageStyle.Tooltip || Engine.Scene is not Level || MoreSaveSlotsUI.SnapshotUI.OnScreen) {
+        if (ModSettings.PopupMessageStyle == PopupMessageStyle.Tooltip || Engine.Scene is not Level || MoreSaveSlotsUI.SlotPreviewUI.OnScreen) {
             Tooltip.Show(message);
         }
         else {

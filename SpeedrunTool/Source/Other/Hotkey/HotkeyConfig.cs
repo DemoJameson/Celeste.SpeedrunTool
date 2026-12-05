@@ -85,6 +85,10 @@ public class HotkeyConfig {
     public readonly Keys[] DefaultKeys;
     public readonly Hotkey Hotkey;
     internal HotkeyDriver.HotkeyBinding Binding;
+
+    // Cached in UpdateVirtualButton so callers on the save path do not read the settings lists.
+    public bool IsBound { get; private set; } = true;
+
     public Action<Scene> OnPressed;
 
     public HotkeyConfig(Hotkey hotkey, params Keys[] defaultKeys) {
@@ -93,7 +97,10 @@ public class HotkeyConfig {
     }
 
     public void UpdateVirtualButton() {
-        Binding = HotkeyDriver.CreateBinding(GetKeys(), GetButtons());
+        List<Keys> keys = GetKeys();
+        List<Buttons> buttons = GetButtons();
+        Binding = HotkeyDriver.CreateBinding(keys, buttons);
+        IsBound = keys.Count > 0 || buttons.Count > 0;
     }
 
     public List<Buttons> GetButtons() {

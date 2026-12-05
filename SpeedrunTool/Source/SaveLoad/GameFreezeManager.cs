@@ -2,6 +2,7 @@ using Celeste.Mod.SpeedrunTool.Message;
 using Celeste.Mod.SpeedrunTool.ModInterop;
 using Celeste.Mod.SpeedrunTool.MoreSaveSlotsUI;
 using Celeste.Mod.SpeedrunTool.Other;
+using Celeste.Mod.SpeedrunTool.Utils;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using System.Collections.Generic;
@@ -11,6 +12,7 @@ namespace Celeste.Mod.SpeedrunTool.SaveLoad;
 internal static class GameFreezeManager {
 
     private static State State => StateManager.Instance.State;
+    private static bool IsFrozen => State != State.None;
 
     // 存档/读档后的冻结语义(ModSettings.FreezeAfterLoadStateType，同一个设置同时控制存档和读档的冻结)：
     //
@@ -71,6 +73,7 @@ internal static class GameFreezeManager {
     private static void Load() {
         IL.Monocle.Engine.Update += IL_Engine_Update;
         On.Celeste.Level.Update += MakeGameFreezeAfterSaveLoad;
+        typeof(Level).GetPropertyInfo(nameof(Level.CanPause))?.GetGetMethod()?.ILHook(IL_Level_CanPause);
         On.Monocle.Scene.BeforeUpdate += UnfreezeTheGame;
         Everest.Events.Input.OnInitialize += Input_OnInitialize;
         SaveLoadAction.InternalSafeAdd(
@@ -105,6 +108,20 @@ internal static class GameFreezeManager {
         On.Celeste.Level.Update -= MakeGameFreezeAfterSaveLoad;
         On.Monocle.Scene.BeforeUpdate -= UnfreezeTheGame;
         Everest.Events.Input.OnInitialize -= Input_OnInitialize;
+    }
+
+    /// <summary>
+    /// 修复与 LagPauser 的存档冲突：它把存/读档的同步长帧当成卡顿，直接 Paused = true 并添加
+    /// TextMenu；冻结期间 Level.Update 被跳过，菜单无法更新或关闭。冻结时让 CanPause 返回 false
+    /// 即可阻止它进入该分支，解冻后自动恢复原 getter。
+    /// </summary>
+    private static void IL_Level_CanPause(ILCursor cursor, ILContext il) {
+        ILLabel original = cursor.DefineLabel();
+        cursor.EmitDelegate<Func<bool>>(() => IsFrozen);
+        cursor.Emit(OpCodes.Brfalse, original);
+        cursor.Emit(OpCodes.Ldc_I4_0);
+        cursor.Emit(OpCodes.Ret);
+        cursor.MarkLabel(original);
     }
 
 
@@ -220,7 +237,7 @@ internal static class GameFreezeManager {
             }
 
             // 冻结结束（或这次操作最终没有冻结）后不再跟踪，正常游玩时没必要每帧刷新。
-            if (State == State.None) {
+            if (!IsFrozen) {
                 trackingInputs = false;
             }
         }
@@ -229,7 +246,7 @@ internal static class GameFreezeManager {
     }
 
     private static void MakeGameFreezeAfterSaveLoad(On.Celeste.Level.orig_Update orig, Level level) {
-        if (State != State.None) {
+        if (IsFrozen) {
             UpdateBackdropWhenWaiting(level);
         }
         else {

@@ -464,7 +464,7 @@ public sealed partial class StateManager {
         State = State.None;
         pendingOffUnfreeze = false;
         ResetOperationFlags();
-        MoreSaveSlotsUI.Snapshot.RemoveSnapshot(SlotName);
+        MoreSaveSlotsUI.SlotPreview.RemovePreview(SlotName);
         // 2025.10.08 fix: clear 之后读档更加卡顿 (这个问题在老版本好像也有, 之前在这里压根不 Gc)
         // 2025.10.19: 不过似乎不是每个人都喜欢卡顿一下, 姑且先做成可选项, 使得用户可以保留之前的体验
         if (hasGc && ModSettings.GcAfterClearState) {

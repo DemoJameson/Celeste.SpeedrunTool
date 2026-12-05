@@ -106,7 +106,7 @@ internal static class SaveSlotsManager {
             b = StateManagerInstance.SaveStateImpl(false, out string message);
             popup = message;
             if (b) {
-                MoreSaveSlotsUI.Snapshot.RequireCaptureSnapshot(SlotName);
+                MoreSaveSlotsUI.SlotPreview.RequestPreviewCapture(SlotName);
             }
         }
         if (!b) {
@@ -153,7 +153,7 @@ internal static class SaveSlotsManager {
         }
         Dictionary = [];
 
-        MoreSaveSlotsUI.Snapshot.ClearAll();
+        MoreSaveSlotsUI.SlotPreview.ClearAll();
 
         SwitchSlot(1);
         if (anySaved) {

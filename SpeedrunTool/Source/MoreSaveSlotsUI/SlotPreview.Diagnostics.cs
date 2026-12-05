@@ -7,10 +7,10 @@ using System.Reflection;
 namespace Celeste.Mod.SpeedrunTool.MoreSaveSlotsUI;
 
 /// <summary>
-/// DEBUG-only snapshot diagnostics split out of Snapshot so its capture flow reads as plain calls.
+/// DEBUG-only preview diagnostics split out of SlotPreview so its capture flow reads as plain calls.
 /// [Conditional("DEBUG")] removes these calls from Release; the helpers they call only exist there.
 /// </summary>
-internal partial class Snapshot {
+internal partial class SlotPreview {
     [Conditional("DEBUG")]
     internal static void Debug_ReportEmptyLevelBuffer(int width, int height, bool captured) {
 #if DEBUG
@@ -35,18 +35,18 @@ internal partial class Snapshot {
     }
 
 #if DEBUG
-    // DEBUG-only tripwire. Snapshot assumes GameplayBuffers.Level holds the composed frame; a mod that
+    // DEBUG-only tripwire. SlotPreview assumes GameplayBuffers.Level holds the composed frame; a mod that
     // renders the level through its own target breaks that assumption in a way pixels cannot prove.
     // A DEBUG build is meant to break loudly instead of quietly storing wrong thumbnails, so an
     // installer we have not reviewed throws -- once per installer, on the first save that needs a
-    // snapshot, not at startup.
+    // preview, not at startup.
     // Every installer seen on GameplayRenderer.Render and reviewed by hand (see
     // work/SpeedrunTool/notes/mod-render-review.md). A new name here means a new mod to read.
     private static readonly string[] ReviewedRenderHookers = {
         "MotionSmoothing",        // redirects the level into its own hires buffers -- the reason for the list
         // Takes over the whole gameplay render when material layers exist. NOT VERIFIED: no map with
         // layers was tested, so it may well produce the same broken frames as MotionSmoothing. If a
-        // snapshot comes out wrong on such a map, move this name to the redirecting list (that is,
+        // preview comes out wrong on such a map, move this name to the redirecting list (that is,
         // make RenderTargetModLoaded match it) instead of leaving it here.
         "auspicioushelper",
         "ScugHelper",             // orig first, then rim-light post-process on Gameplay
@@ -73,9 +73,9 @@ internal partial class Snapshot {
         }
 
         reportedEmptyLevelBuffer = true;
-        Logger.Error("SpeedrunTool/Snapshot",
+        Logger.Error("SpeedrunTool/SlotPreview",
             $"GameplayBuffers.Level ({width}x{height}) had no visible pixel, so a mod is redirecting the level " +
-            $"render; the snapshot fell back to the back buffer. Enabled mods: {LoadedModNames()}");
+            $"render; the preview fell back to the back buffer. Enabled mods: {LoadedModNames()}");
     }
 
     private static void ReportNoUsableFrame() {
@@ -84,7 +84,7 @@ internal partial class Snapshot {
         }
 
         reportedNoUsableFrame = true;
-        Logger.Error("SpeedrunTool/Snapshot",
+        Logger.Error("SpeedrunTool/SlotPreview",
             "Neither GameplayBuffers.Level nor the back buffer contained a frame; the thumbnail was dropped. " +
             $"Enabled mods: {LoadedModNames()}");
     }
@@ -107,7 +107,7 @@ internal partial class Snapshot {
                 continue;
             }
 
-            Logger.Error("SpeedrunTool/Snapshot",
+            Logger.Error("SpeedrunTool/SlotPreview",
                 $"Unreviewed mod hooks GameplayRenderer.Render: {installer}. " +
                 "GameplayBuffers.Level may not be the composed frame; read its render code, then add it to " +
                 "ReviewedRenderHookers (safe) or to the render-redirecting list.");

@@ -1,5 +1,11 @@
 using Celeste.Mod.SpeedrunTool.SaveLoad;
 using FMOD.Studio;
+#if DEBUG
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+#endif
 
 namespace Celeste.Mod.SpeedrunTool;
 
@@ -48,7 +54,47 @@ public class SpeedrunToolModule : EverestModule {
 
     public override void Initialize() {
         AttributeUtils.Invoke<InitializeAttribute>();
+#if DEBUG
+        MoveModOptionsFirst();
+#endif
     }
+
+#if DEBUG
+    /// <summary>
+    /// Debug-only convenience: put this mod's options section immediately after Everest Core in the
+    /// mod options menu. Everest moves entries from this internal list to the front, so listing only
+    /// ourselves is enough; the user's on-disk modoptionsorder.txt is left untouched.
+    /// </summary>
+    private static void MoveModOptionsFirst() {
+        FieldInfo field = typeof(Everest.Loader).GetField("_ModOptionsOrder",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        if (field is null || field.GetValue(null) is not List<string> order) {
+            return;
+        }
+
+        string self = ModuleEntryName(Instance);
+        if (self is null) {
+            return;
+        }
+
+        order.RemoveAll(entry => string.Equals(entry, self, StringComparison.OrdinalIgnoreCase));
+        order.Insert(0, self);
+        field.SetValue(null, order);
+    }
+
+    private static string ModuleEntryName(EverestModule module) {
+        string path = module.Metadata?.PathDirectory;
+        if (string.IsNullOrEmpty(path)) {
+            path = module.Metadata?.PathArchive;
+        }
+
+        if (string.IsNullOrEmpty(path)) {
+            return null;
+        }
+
+        return Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+    }
+#endif
 
     public override void LoadContent(bool firstLoad) {
         if (firstLoad) {

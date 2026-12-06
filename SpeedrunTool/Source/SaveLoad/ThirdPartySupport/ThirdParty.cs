@@ -38,6 +38,7 @@ internal static class ThirdParty {
             IsaGrabBagSupport();
             LocksmithHelperSupport();
             EmoteModSupport();
+            HyperlineSupport();
         }
 
 
@@ -48,15 +49,27 @@ internal static class ThirdParty {
 
             List<(Type, string[])> list = [];
             foreach (TypeFieldsTuple tuple in tuples) {
-                if (ModUtils.GetType(modName, tuple.TypeFullName) is { } modType) {
-                    string[] arr = [.. tuple.Fields.Where(memberName =>
-                modType.GetMember(memberName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) is not null)];
-                    if (arr.Length != 0) {
-                        list.Add((modType, arr));
-                    }
+                if (ModUtils.GetType(modName, tuple.TypeFullName) is not { } modType) {
+                    Logger.Warn("SpeedrunTool/ThirdParty",
+                        $"{modName}: type {tuple.TypeFullName} not found; skipping its save/load fields.");
+                    continue;
+                }
+
+                string[] missing = [.. tuple.Fields.Where(memberName =>
+                    modType.GetMember(memberName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) is null)];
+                if (missing.Length > 0) {
+                    Logger.Warn("SpeedrunTool/ThirdParty",
+                        $"{modName}: {tuple.TypeFullName} is missing {string.Join(", ", missing)}; those fields will not be restored.");
+                }
+
+                string[] arr = [.. tuple.Fields.Where(memberName =>
+                    modType.GetMember(memberName, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) is not null)];
+                if (arr.Length != 0) {
+                    list.Add((modType, arr));
                 }
             }
             if (list.IsNullOrEmpty()) {
+                Logger.Warn("SpeedrunTool/ThirdParty", $"{modName}: no usable static fields to save/load.");
                 return;
             }
             (Type, string[])[] array = [.. list];
@@ -78,6 +91,7 @@ internal static class ThirdParty {
 
             internal string[] Fields = fields;
         }
+
 
         [Obsolete("these partially exist in CommunalHelper, we plan to remove it from SRT")]
         private static void CommunalHelperSupport() {
@@ -150,6 +164,10 @@ internal static class ThirdParty {
                 new TypeFieldsTuple("Celeste.Mod.EmoteMod.EmoteStretcher", "x_stretch", "y_stretch", "stretch_lock"),
                 new TypeFieldsTuple("Celeste.Mod.EmoteMod.EmoteCancelModule", "invincibilityDefault", "interactDefault", "customEmote")
             );
+        }
+        private static void HyperlineSupport() {
+            CloneModTypeFields("Hyperline",
+                new TypeFieldsTuple("Celeste.Mod.Hyperline.HairTypes.BaseHairType", "lastDashes", "hairFlashTimer"));
         }
     }
 

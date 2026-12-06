@@ -1,3 +1,4 @@
+using Celeste.Mod.Core;
 using Celeste.Mod.SpeedrunTool.DeathStatistics;
 using Celeste.Mod.SpeedrunTool.Message;
 using Celeste.Mod.SpeedrunTool.Other;
@@ -291,6 +292,7 @@ internal class EaseInSubMenu : TextMenuExt.SubMenu {
 
     public override void Update() {
         base.Update();
+        HandlePageKeys();
 
         float targetAlpha = FadeVisible ? 1 : 0;
         if (Math.Abs(unEasedAlpha - targetAlpha) > 0.001f) {
@@ -299,6 +301,44 @@ internal class EaseInSubMenu : TextMenuExt.SubMenu {
         }
 
         Visible = alpha != 0;
+    }
+
+    private void HandlePageKeys() {
+        if (!Focused || !ItemsVisible) {
+            return;
+        }
+
+        if (CoreModule.Settings.MenuPageDown.Pressed) {
+            PageSelection(1);
+            CoreModule.Settings.MenuPageDown.ConsumePress();
+        }
+        else if (CoreModule.Settings.MenuPageUp.Pressed) {
+            PageSelection(-1);
+            CoreModule.Settings.MenuPageUp.ConsumePress();
+        }
+    }
+
+    private void PageSelection(int direction) {
+        if (Current is null) {
+            return;
+        }
+
+        int boundary = direction > 0 ? LastPossibleSelection : FirstPossibleSelection;
+        if (Selection == boundary) {
+            return;
+        }
+
+        Current.OnLeave?.Invoke();
+        float startY = GetYOffsetOf(Current);
+        while (Selection != boundary &&
+               (direction > 0
+                   ? GetYOffsetOf(Current) < startY + 1080f
+                   : GetYOffsetOf(Current) > startY - 1080f)) {
+            MoveSelection(direction);
+        }
+
+        Audio.Play(direction > 0 ? "event:/ui/main/rollover_down" : "event:/ui/main/rollover_up");
+        Current?.OnEnter?.Invoke();
     }
 
     public override void Render(Vector2 position, bool highlighted) {

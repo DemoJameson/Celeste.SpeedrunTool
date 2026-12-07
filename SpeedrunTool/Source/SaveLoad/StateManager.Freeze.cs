@@ -116,6 +116,7 @@ public sealed partial class StateManager {
 
     internal void OutOfFreeze(Level level) {
         pendingOffUnfreeze = false;
+        // Also runs after a Save; clears a transition left over if a Load follows.
         TimerTransition.Stop();
         if (freezeType == FreezeType.Save || savedLevel == null) {
             if (savedLevel != null) {

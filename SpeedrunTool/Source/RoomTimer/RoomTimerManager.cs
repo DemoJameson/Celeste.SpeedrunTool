@@ -6,7 +6,6 @@ using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using System.IO;
 using System.Text;
-using SaveLoadState = Celeste.Mod.SpeedrunTool.SaveLoad.State;
 
 namespace Celeste.Mod.SpeedrunTool.RoomTimer;
 
@@ -260,12 +259,12 @@ public static class RoomTimerManager {
     }
 
     private static void Render(On.Celeste.SpeedrunTimerDisplay.orig_Render orig, SpeedrunTimerDisplay self) {
-        if (ModSettings.RoomTimerType == RoomTimerType.Off) {
+        if (!ModSettings.Enabled || ModSettings.RoomTimerType == RoomTimerType.Off) {
             RenderVanilla(orig, self);
             return;
         }
 
-        if (!ModSettings.Enabled || self.DrawLerp <= 0f) {
+        if (self.DrawLerp <= 0f) {
             orig(self);
             return;
         }
@@ -330,13 +329,6 @@ public static class RoomTimerManager {
             return;
         }
 
-        if (StateManager.Instance.State == SaveLoadState.None) {
-            // The player unfroze early; stop the animation on the restored values.
-            TimerTransition.Stop();
-            orig(self);
-            return;
-        }
-
         Session session = level.Session;
         SaveData saveData = SaveData.Instance;
         long originalSession = session.Time;
@@ -356,6 +348,10 @@ public static class RoomTimerManager {
             session.Time = originalSession;
             if (saveData != null) {
                 saveData.Time = originalFile;
+            }
+
+            if (TimerTransition.IsFinished) {
+                TimerTransition.Stop();
             }
         }
     }

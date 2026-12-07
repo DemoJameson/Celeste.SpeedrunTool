@@ -27,19 +27,23 @@ internal static class TimerTransition {
     internal static bool Active => active;
     internal static bool SessionChanged => sessionChanged;
     internal static bool FileChanged => fileChanged;
+    internal static bool IsFinished => !active || clock.Elapsed.TotalSeconds >= Duration;
     internal static long SessionValue => Evaluate(fromSession, toSession);
     internal static long FileValue => Evaluate(fromFile, toFile);
 
+    private static bool RoomTimerActive =>
+        ModSettings.Enabled && ModSettings.RoomTimerType != RoomTimerType.Off;
+
     internal static void Start(Level level, long fromSessionTime, long fromFileTime) {
         Stop();
-        if (StateManager.Instance.LoadByTas || ModSettings.RoomTimerType != RoomTimerType.Off) {
+        if (StateManager.Instance.LoadByTas || RoomTimerActive) {
             return;
         }
 
         long toSessionTime = level.Session.Time;
         long toFileTime = SaveData.Instance?.Time ?? default;
-        sessionChanged = fromSessionTime != toSessionTime;
-        fileChanged = fromFileTime != toFileTime;
+        sessionChanged = Math.Abs(toSessionTime - fromSessionTime) >= TimeSpan.TicksPerMillisecond;
+        fileChanged = Math.Abs(toFileTime - fromFileTime) >= TimeSpan.TicksPerMillisecond;
         if (!sessionChanged && !fileChanged) {
             return;
         }
@@ -50,6 +54,10 @@ internal static class TimerTransition {
         toFile = toFileTime;
         active = true;
         clock.Restart();
+        Logger.Info("SpeedrunTool/LoadState",
+            $"Timer transition: chapter {TimeSpan.FromTicks(fromSessionTime)} -> {TimeSpan.FromTicks(toSessionTime)} " +
+            $"({(toSessionTime - fromSessionTime) / (double)TimeSpan.TicksPerSecond:+0.000;-0.000;0}s), " +
+            $"file {(toFileTime - fromFileTime) / (double)TimeSpan.TicksPerSecond:+0.000;-0.000;0}s");
     }
 
     internal static void Stop() {
@@ -89,8 +97,9 @@ internal static class TimerTransition {
     }
 
     /// <summary>Captures the timer before the level is unloaded, for use over the clone atlas.</summary>
-    internal static void CaptureSnapshot(Level level) {        DiscardSnapshot();
-        if (ModSettings.RoomTimerType != RoomTimerType.Off || level?.Session is null) {
+    internal static void CaptureSnapshot(Level level) {
+        DiscardSnapshot();
+        if (RoomTimerActive || level?.Session is null) {
             return;
         }
 
@@ -167,10 +176,8 @@ internal static class TimerTransition {
         Matrix matrix = Engine.ScreenMatrix;
         Vector2 position = new(snapshotRegion.X, snapshotRegion.Y);
         if (snapshotLowResolution) {
-            // Same offset as HudRenderer.Render: target drawn at (-1,-1).
+            // HudRenderer draws its 1922x1082 target at (-1,-1).
             matrix = Matrix.CreateTranslation(-1f, -1f, 0f) * matrix;
-            position.X -= 1f;
-            position.Y -= 1f;
         }
 
         Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
@@ -187,11 +194,12 @@ internal static class TimerTransition {
 
     /// <summary>Draws the vanilla timer above the opaque camera atlas during Following.</summary>
     internal static void RenderOverlay(SpeedrunTimerDisplay timer) {
-        if (timer is null || ModSettings.RoomTimerType != RoomTimerType.Off) {
+        if (timer is null || RoomTimerActive) {
             return;
         }
 
         GraphicsDevice device = Engine.Instance.GraphicsDevice;
+        Viewport oldViewport = device.Viewport;
         device.Viewport = Engine.Viewport;
         Matrix matrix = Engine.ScreenMatrix;
         if (HiresRenderer.DrawToBuffer) {
@@ -199,10 +207,13 @@ internal static class TimerTransition {
             matrix = Matrix.CreateTranslation(-1f, -1f, 0f) * matrix;
         }
 
+        // Intentionally no Active check: the overlay must keep the timer visible even when no time
+        // changed, because the opaque atlas hides the real HUD underneath.
         Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
             DepthStencilState.Default, RasterizerState.CullNone, null, matrix);
         timer.Render();
         Draw.SpriteBatch.End();
+        device.Viewport = oldViewport;
     }
     internal static void Dispose() {
         DiscardSnapshot();
@@ -216,7 +227,6 @@ internal static class TimerTransition {
 
         float progress = Math.Min(1f, (float)(clock.Elapsed.TotalSeconds / Duration));
         if (progress >= 1f) {
-            Stop();
             return to;
         }
 

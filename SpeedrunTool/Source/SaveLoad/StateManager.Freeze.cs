@@ -116,6 +116,7 @@ public sealed partial class StateManager {
 
     internal void OutOfFreeze(Level level) {
         pendingOffUnfreeze = false;
+        TimerTransition.Stop();
         if (freezeType == FreezeType.Save || savedLevel == null) {
             if (savedLevel != null) {
                 RestoreLevelTime(level);

@@ -1,10 +1,12 @@
 using Celeste.Editor;
 using Celeste.Mod.SpeedrunTool.Message;
 using Celeste.Mod.SpeedrunTool.Other;
+using Celeste.Mod.SpeedrunTool.SaveLoad;
 using Mono.Cecil.Cil;
 using MonoMod.Cil;
 using System.IO;
 using System.Text;
+using SaveLoadState = Celeste.Mod.SpeedrunTool.SaveLoad.State;
 
 namespace Celeste.Mod.SpeedrunTool.RoomTimer;
 
@@ -258,7 +260,12 @@ public static class RoomTimerManager {
     }
 
     private static void Render(On.Celeste.SpeedrunTimerDisplay.orig_Render orig, SpeedrunTimerDisplay self) {
-        if (!ModSettings.Enabled || ModSettings.RoomTimerType == RoomTimerType.Off || self.DrawLerp <= 0f) {
+        if (ModSettings.RoomTimerType == RoomTimerType.Off) {
+            RenderVanilla(orig, self);
+            return;
+        }
+
+        if (!ModSettings.Enabled || self.DrawLerp <= 0f) {
             orig(self);
             return;
         }
@@ -309,6 +316,48 @@ public static class RoomTimerManager {
         Draw.Rect(x, self.Y + topTimeHeight, pbWidth + 2, bg.Height * pbScale + 1f, Color.Black);
         bg.Draw(new Vector2(x + pbWidth, self.Y + topTimeHeight), Vector2.Zero, Color.White, pbScale);
         DrawTime(new Vector2(x + timeMarginLeft, (float)(self.Y + 66.4)), pbTimeString, pbScale, false, false, 0.6f);
+    }
+
+    private static void RenderVanilla(On.Celeste.SpeedrunTimerDisplay.orig_Render orig, SpeedrunTimerDisplay self) {
+        if (!TimerTransition.Active) {
+            orig(self);
+            return;
+        }
+
+        Level level = self.Scene as Level;
+        if (level?.Session is null) {
+            orig(self);
+            return;
+        }
+
+        if (StateManager.Instance.State == SaveLoadState.None) {
+            // The player unfroze early; stop the animation on the restored values.
+            TimerTransition.Stop();
+            orig(self);
+            return;
+        }
+
+        Session session = level.Session;
+        SaveData saveData = SaveData.Instance;
+        long originalSession = session.Time;
+        long originalFile = saveData?.Time ?? default;
+        try {
+            if (TimerTransition.SessionChanged) {
+                session.Time = TimerTransition.SessionValue;
+            }
+
+            if (saveData != null && TimerTransition.FileChanged) {
+                saveData.Time = TimerTransition.FileValue;
+            }
+
+            orig(self);
+        }
+        finally {
+            session.Time = originalSession;
+            if (saveData != null) {
+                saveData.Time = originalFile;
+            }
+        }
     }
 
     private static string ComparePb(long time, long pbTime) {

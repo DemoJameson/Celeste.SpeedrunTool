@@ -90,6 +90,8 @@ internal static class FadeTransition {
 
         fromCamera = level.Camera.Position;
         toCamera = StateManager.Instance.SavedLevel.Camera.Position;
+        FromSessionTime = level.Session.Time;
+        FromFileTime = SaveData.Instance?.Time ?? default;
         // The camera timeline starts at the load entry, not at the first presented frame. The first
         // frame can therefore start partway along the path when the load is slow, but the whole
         // transition is bounded by CameraMoveDuration even when the clone produces no Tick at all.
@@ -101,6 +103,7 @@ internal static class FadeTransition {
             return false;
         }
 
+        TimerTransition.CaptureSnapshot(level);
         active = true;
         presentedFrames = 0;
         lastPresentation = -1;
@@ -120,6 +123,7 @@ internal static class FadeTransition {
         active = false;
         atlas?.Dispose();
         atlas = null;
+        TimerTransition.DiscardSnapshot();
         if (wasActive) {
             Logger.Info(LogTag, $"Fade transition: presented {presentedFrames} frames while the clone ran");
         }
@@ -189,6 +193,10 @@ internal static class FadeTransition {
 
 
     internal static Vector2 ToCamera => toCamera;
+
+    internal static long FromSessionTime { get; private set; }
+
+    internal static long FromFileTime { get; private set; }
 }
 
 /// <summary>
@@ -448,6 +456,7 @@ internal sealed class FadeAtlas : IDisposable {
 
         device.Viewport = Engine.Viewport;
         DrawSample(progress, new Rectangle(0, 0, Engine.Viewport.Width, Engine.Viewport.Height), 1f);
+        TimerTransition.RenderSnapshot();
         device.Present();
     }
 
@@ -478,6 +487,7 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
 
     private readonly Level level;
     private readonly FadeAtlas atlas;
+    private readonly SpeedrunTimerDisplay timer;
     private readonly Player player;
     private readonly Color playerColor;
     private readonly float playerHairAlpha;
@@ -490,6 +500,8 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
         : base(level, wipeIn: true, onComplete) {
         this.level = level;
         this.atlas = atlas;
+        var timerEntities = level.Tracker.GetEntitiesTrackIfNeeded<SpeedrunTimerDisplay>();
+        timer = timerEntities.Count > 0 ? timerEntities[0] as SpeedrunTimerDisplay : null;
         Duration = FadeTransition.HandoverDuration;
         player = level.Tracker.GetEntity<Player>();
         if (player != null) {
@@ -502,6 +514,7 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
         percent = FadeTransition.Progress;
         Percent = percent;
         level.Camera.Position = FadeTransition.CameraAt(percent);
+        TimerTransition.Start(level, FadeTransition.FromSessionTime, FadeTransition.FromFileTime);
     }
 
     public override void Update(Scene scene) {
@@ -552,6 +565,7 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
 
         level.Camera.Position = FadeTransition.ToCamera;
         Percent = 1f;
+        TimerTransition.Stop();
         Cleanup();
         Action complete = OnComplete;
         OnComplete = null;
@@ -586,5 +600,8 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
         }
 
         atlas.DrawSample(percent, destination, alpha);
+        if (timer != null) {
+            TimerTransition.RenderOverlay(timer);
+        }
     }
 }

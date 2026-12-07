@@ -48,11 +48,15 @@ public class SpeedrunToolModule : EverestModule {
     }
 
     public override void Unload() {
+        TimerTransition.Dispose();
         StateManager.Unload();
         AttributeUtils.Invoke<UnloadAttribute>();
     }
 
     public override void Initialize() {
+        // Camera Fade looks the timer up during hand-over; register the type once so the per-level
+        // tracker already contains it and GetEntitiesTrackIfNeeded never needs a refresh there.
+        Monocle.Tracker.AddTypeToTracker(typeof(SpeedrunTimerDisplay));
         AttributeUtils.Invoke<InitializeAttribute>();
 #if DEBUG
         MoveModOptionsFirst();

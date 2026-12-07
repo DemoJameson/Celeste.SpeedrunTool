@@ -33,17 +33,16 @@ field path when a late check clears a save.
 Saving or loading a state ends in a transition selected by **State → Save/Load Transition**:
 
 - **Black Fade** (default): SRT's own black fade, controlled by **Transition Speed**.
-- **Camera Fade**: freezes the world and, before cloning, builds a 320×180 camera atlas. Short paths
-  use a continuous 2D tile grid; long paths fall back to up to 8 sampled keyframes, with the final
-  keyframe interval kept as a small continuous tail, so memory and render passes stay capped.
-  The camera move starts when the key is pressed and keeps going *while the clone blocks*: the vendored
-  cloner calls back every few hundred objects and the transition presents the current crop / nearest
-  keyframe (the clone itself cannot render; a worker thread cannot own the GPU context). Every presented
-  frame costs one vsync, so a load with the transition takes longer than one without it.
-  When the clone is done the real level takes over; continuous paths slide the last crop into the saved
-  camera, keyframe paths dissolve the last frame at the saved camera (120 ms), and Madeline fades in. It
-  needs the post-load freeze (**Pause Game after Save/Load**); saves, loads that cross a room or a
-  chapter, and loads with the freeze off fall back to **Black Fade**.
+- **Camera Fade**: freezes the world and, before cloning, builds a bounded 320×180 atlas from the
+  raw world layer; the color grade is baked into each tile. Short paths use a continuous 2D tile grid;
+  long paths fall back to up to 8 keyframes plus a small endpoint tail, so memory and render passes
+  stay capped. The camera move starts when the key is pressed and keeps going *while the clone
+  blocks*. When the clone is done the atlas finishes the remaining timeline and dissolves into the
+  real level in the game viewport; the normal camera move and dissolve together stay close to 0.3 s.
+  If the speedrun timer is visible and the SRT room timer is off, a pre-load timer snapshot is shown
+  over the clone atlas and the timer then animates from the pre-load value to the restored value.
+  Saves, cross-room/cross-chapter loads, TAS loads, disabled freeze, render-target mods, mirror mode,
+  and non-default camera compositions fall back to **Black Fade**.
 - **Area Wipe**: the area's own black screen wipe, controlled by **Transition Speed**.
 
 ## Performance

@@ -2,6 +2,7 @@
 using Celeste.Mod.SpeedrunTool.Message;
 using Celeste.Mod.SpeedrunTool.Other;
 using Celeste.Mod.SpeedrunTool.SaveLoad;
+using Celeste.Mod.SpeedrunTool.Utils;
 using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 using System.Linq;
@@ -238,7 +239,7 @@ internal partial class SlotPreview {
             On.Celeste.HiresRenderer.Render -= CaptureBeforeHudRenderer;
             backBufferHooksInstalled = false;
         }
-        renderTargetModLoaded = null;
+        RenderTargetModUtils.Reset();
         CancelPendingCapture();
         DisposeAllTextures();
         Previews.Clear();
@@ -279,17 +280,9 @@ internal partial class SlotPreview {
     // A complete frame cannot be told apart from a partial one by looking at the pixels, so while such
     // a mod is loaded the back buffer -- which always holds what the player sees -- is the source.
     // The price is the colour grade in the preview.
-    private static bool? renderTargetModLoaded;
     private static bool backBufferHooksInstalled;
 
-    private static bool RenderTargetModLoaded {
-        get {
-            // Module presence, not the current rendering mode: MotionSmoothing loaded but Off
-            // still uses the back buffer (and accepts the colour-grade loss in the preview).
-            renderTargetModLoaded ??= Everest.Modules?.Any(module => module.Metadata?.Name == "MotionSmoothing") == true;
-            return renderTargetModLoaded.Value;
-        }
-    }
+    private static bool RenderTargetModLoaded => RenderTargetModUtils.MotionSmoothingLoaded;
 
     // Called from HiresRenderer.Render, after the level is composed and before HudRenderer draws
     // the main HUD. TagsExt.SubHUD content (not the main HUD) may still be in the frame. Only used

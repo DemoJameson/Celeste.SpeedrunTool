@@ -30,7 +30,7 @@ public sealed partial class StateManager {
             FadeAtlas atlas = FadeTransition.TakeAtlas();
             if (atlas != null) {
                 try {
-                    new FadeHandoverWipe(level, atlas, FadeTransition.CameraAt(FadeTransition.Progress), onComplete);
+                    new FadeHandoverWipe(level, atlas, onComplete);
                     return;
                 }
                 catch {
@@ -74,10 +74,6 @@ public sealed partial class StateManager {
     private static bool UseCameraFade() =>
         ModSettings.SaveLoadTransition == SaveLoadTransitionType.CameraFade
         && ModSettings.FreezeAfterLoadStateType != FreezeAfterSaveLoadStateType.Off;
-
-    // Compatibility alias for the pre-split load path; the camera implementation later talks to
-    // UseCameraFade directly.
-    private static bool UseFadeTransition() => UseCameraFade();
 
     private static float SrtWipeDuration => ModSettings.ScreenWipeSpeed switch {
         ScreenWipeSpeedType.Normal => 0.5f,

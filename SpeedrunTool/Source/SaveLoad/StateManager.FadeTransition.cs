@@ -1,12 +1,13 @@
 using Force.DeepCloner.Helpers;
 using Microsoft.Xna.Framework.Graphics;
 using System.Diagnostics;
-using System.IO;
+using Celeste.Mod.SpeedrunTool.Utils;
+using SaveLoadState = Celeste.Mod.SpeedrunTool.SaveLoad.State;
 
 namespace Celeste.Mod.SpeedrunTool.SaveLoad;
 
 /// <summary>
-/// "Direct fade" load transition (Settings → State → Load Transition = Fade): the camera move and the
+/// "Camera Fade" transition (Settings → State → Save/Load Transition = Camera Fade): the camera move and the
 /// clone overlap instead of running one after the other.
 /// <list type="number">
 /// <item>the load freezes the world and, before cloning, renders the area the camera path covers
@@ -20,18 +21,22 @@ namespace Celeste.Mod.SpeedrunTool.SaveLoad;
 /// dissolved into it (the crop is world-anchored, so it slides with the camera) while Madeline fades in
 /// at the savestate.</item>
 /// </list>
-/// Loads that change room or chapter cannot be covered by an atlas; they keep the area's wipe.
+/// Loads that change room or chapter, saves, and loads with the freeze off cannot be covered by an
+/// atlas and fall back to Black Fade.
 /// </summary>
 internal static class FadeTransition {
     // Total camera move, measured from the moment the load key is pressed (the clone runs inside it).
     internal const float CameraMoveDuration = 0.3f;
-    // After the clone: how long the last crop takes to dissolve into the real render.
+    // After the clone: how long the last crop takes to dissolve into the real render. The dissolve
+    // overlaps the end of the camera move so the whole transition still tops out at CameraMoveDuration.
     internal const float HandoverDuration = 0.12f;
-    // Atlas budget: at most this many 320×180 tiles (≈ 3 screens) are rendered before falling back.
-    internal const int MaxTiles = 3;
-    internal const float PresentInterval = 1f / 240f;
-    private static readonly string DumpDir = Environment.GetEnvironmentVariable("SRT_FADE_DUMP");
+    internal const float DissolveStartProgress = 1f - HandoverDuration / CameraMoveDuration;
+    // Fixed atlas budget: sample the camera path at this many 320×180 frames.
+    internal const int AtlasFrames = 8;
+    internal const float PresentInterval = 1f / 60f;
     internal const string LogTag = "SpeedrunTool/LoadState";
+
+    private static bool RenderTargetModLoaded => RenderTargetModUtils.MotionSmoothingLoaded;
 
     private static readonly Stopwatch clock = new();
     private static readonly Stopwatch throttle = Stopwatch.StartNew();
@@ -43,6 +48,8 @@ internal static class FadeTransition {
     private static double lastPresentation;
     private static int presentedFrames;
 
+    internal static Vector2 CameraAt(float progress) =>
+        Vector2.Lerp(fromCamera, toCamera, Ease.CubeInOut(progress));
     internal static bool Supported(Level level, out string reason) {
         reason = null;
         if (level?.Session is null || StateManager.Instance.SavedLevel?.Session is null) {
@@ -50,14 +57,26 @@ internal static class FadeTransition {
             return false;
         }
 
-        if (level.Session.Level != StateManager.Instance.SavedLevel.Session.Level) {
+        Level saved = StateManager.Instance.SavedLevel;
+        if (RenderTargetModLoaded) {
+            // MotionSmoothing overrides the camera state outside the normal render loop; a manually
+            // rendered atlas would use a stale/live camera rather than the sample camera.
+            reason = "a render-target mod is loaded";
+            return false;
+        }
+
+        if (level.Session.Level != saved.Session.Level) {
             reason = "another room";
             return false;
         }
 
-        float distance = Math.Abs(level.Camera.Position.X - StateManager.Instance.SavedLevel.Camera.Position.X);
-        if ((distance + 320f) / 320f > MaxTiles + 0.01f) {
-            reason = $"{distance:0} px is more than {MaxTiles} screens";
+        if (level.Zoom != 1f || level.ZoomTarget != 1f || level.ScreenPadding != 0f
+            || level.Wipe != null || level.HiresSnow != null
+            || saved.Zoom != 1f || saved.ZoomTarget != 1f || saved.ScreenPadding != 0f
+            || saved.Wipe != null || saved.HiresSnow != null
+            || SaveData.Instance?.Assists.MirrorMode == true
+            || StateManager.Instance.SavedSaveData?.Assists.MirrorMode == true) {
+            reason = "non-default camera composition, mirror mode, or active screen overlay";
             return false;
         }
 
@@ -73,43 +92,62 @@ internal static class FadeTransition {
 
         fromCamera = level.Camera.Position;
         toCamera = StateManager.Instance.SavedLevel.Camera.Position;
-        clock.Restart();
+        Stopwatch buildWatch = Stopwatch.StartNew();
         atlas = FadeAtlas.Build(level, fromCamera, toCamera);
         if (atlas == null) {
             reason = "atlas render failed";
             return false;
         }
 
+        // Do not consume the atlas-build time (or the pre-clone wait) before the first presented
+        // frame: start the camera clock when the first frame is actually shown, or when the hand-over
+        // takes over if the clone produced no frame at all.
+        clock.Reset();
         active = true;
         presentedFrames = 0;
         lastPresentation = -1;
-        DeepCloneState.TickInterval = 32;
+        DeepCloneState.TickInterval = 64;
         DeepCloneState.Tick = Tick;
         Logger.Info(LogTag,
-            $"Fade transition: atlas {atlas.Tiles} tiles ({atlas.PixelWidth}×180) ready in {clock.ElapsedMilliseconds} ms, " +
+            $"Fade transition: atlas {(atlas.Continuous ? $"{atlas.TileCount} tiles" : $"{atlas.FrameCount} frames")} ({atlas.PixelWidth}×{atlas.PixelHeight}) ready in {buildWatch.ElapsedMilliseconds} ms, " +
             $"presenting {fromCamera} -> {toCamera} at {1f / PresentInterval:0} Hz during the clone");
         return true;
     }
 
     /// <summary>Disarms the cloner hook. The atlas may already have been handed to the wipe.</summary>
     internal static void End() {
+        bool wasActive = active;
         DeepCloneState.Tick = null;
+        DeepCloneState.TickInterval = 256;
         active = false;
         atlas?.Dispose();
         atlas = null;
-        Logger.Info(LogTag, $"Fade transition: presented {presentedFrames} frames while the clone ran");
+        if (wasActive) {
+            Logger.Info(LogTag, $"Fade transition: presented {presentedFrames} frames while the clone ran");
+        }
     }
 
     private static void Tick() {
-        TryPresent();
+        try {
+            TryPresent();
+        }
+        catch (Exception exception) {
+            // A failed present must not abort the load; drop the transition and let the load finish.
+            active = false;
+            DeepCloneState.Tick = null;
+            Logger.Warn(LogTag, $"Fade transition: present failed, dropping the transition: {exception.GetType().Name}: {exception.Message}");
+        }
     }
 
 
     internal static float Progress => (float)Math.Min(1.0, clock.Elapsed.TotalSeconds / CameraMoveDuration);
 
-    internal static float ElapsedSeconds => (float)clock.Elapsed.TotalSeconds;
+    internal static void EnsureClockStarted() {
+        if (!clock.IsRunning) {
+            clock.Start();
+        }
+    }
 
-    internal static Vector2 CameraAt(float progress) => Vector2.Lerp(fromCamera, toCamera, Ease.CubeInOut(progress));
 
     internal static bool IsActive => active;
 
@@ -119,7 +157,7 @@ internal static class FadeTransition {
     /// load (unload, clone, restore) instead of only during the clone itself.
     /// </summary>
     internal static bool TryPresent() {
-        if (!active || !MainThreadHelper.IsMainThread || Progress >= 1f) {
+        if (!active || atlas == null || !MainThreadHelper.IsMainThread || Progress >= 1f) {
             // Nothing left to move: extra presents would only add a vsync of latency to the load.
             return false;
         }
@@ -128,12 +166,17 @@ internal static class FadeTransition {
             return false;
         }
 
+        if (Engine.Instance.GraphicsDevice.GetRenderTargets().Length != 0) {
+            return false;
+        }
+
         lastPresentation = throttle.Elapsed.TotalSeconds;
         presentedFrames++;
-        Vector2 camera = CameraAt(Progress);
-        atlas.Present(camera);
-        Logger.Info(LogTag, $"Fade transition: presented #{presentedFrames} at {Progress * 100f:0}% camera {camera.X:0}");
-        atlas.DumpPresented(camera, presentedFrames);
+        EnsureClockStarted();
+        atlas.Present(Progress);
+#if DEBUG
+        Logger.Verbose(LogTag, $"Fade transition: presented #{presentedFrames} at {Progress * 100f:0}%");
+#endif
         return true;
     }
 
@@ -144,29 +187,82 @@ internal static class FadeTransition {
         return current;
     }
 
-    internal static Vector2 FromCamera => fromCamera;
+    /// <summary>Cancels an active hand-over and disarms the transition when a load is abandoned.</summary>
+    internal static void CancelHandover(Level level) {
+        if (level?.Wipe is FadeHandoverWipe handover) {
+            handover.Cancel();
+        }
+
+        End();
+    }
+
 
     internal static Vector2 ToCamera => toCamera;
 }
 
 /// <summary>
-/// A wide render of the camera path: a horizontal strip of 320×180 tiles covering every camera position
-/// between the death and the savestate, built with a few extra <c>Level.Render</c> passes.
+/// A 320×180 camera atlas built from the raw gameplay buffer, with the color grade applied when the
+/// sample is drawn. Screen-space HUDs are intentionally omitted so they cannot be baked into every
+/// stitched tile. Short paths use a continuous 2D tile grid so the hand-over can slide smoothly; long
+/// paths fall back to a bounded number of keyframes so memory and render passes stay capped.
+///
+/// Known limitation: the continuous grid is a stitched panorama of screens rendered at different
+/// camera positions, so parallax layers do not align exactly at tile boundaries and a brief seam can
+/// appear when a crop crosses one. Keyframe-only was tried and looked worse overall; this is accepted
+/// for now.
 /// </summary>
 internal sealed class FadeAtlas : IDisposable {
-    private const int TileWidth = 320;
+    internal const int TileWidth = 320;
+    internal const int TileHeight = 180;
+    private const int ContinuousMaxTiles = 8;
+    private const int TailMaxTiles = 4;
+    private const float KeyframeSpacing = 160f;
 
+    private readonly bool continuous;
+    private readonly int tilesX;
+    private readonly int tilesY;
+    private readonly int frameCount;
     private readonly float minWorldX;
+    private readonly float minWorldY;
+    private readonly RenderTarget2D tailTexture;
+    private readonly float tailStartProgress;
+    private readonly float tailMinWorldX;
+    private readonly float tailMinWorldY;
+    private readonly int tailTilesX;
+    private readonly int tailTilesY;
 
     internal RenderTarget2D Texture { get; }
 
-    internal int Tiles => Texture.Width / TileWidth;
+    internal bool Continuous => continuous;
+
+    internal bool HasTail => tailTexture != null;
+
+    internal float TailStartProgress => tailStartProgress;
+
+    internal int FrameCount => frameCount;
+
+    internal int TileCount => tilesX * tilesY;
 
     internal int PixelWidth => Texture.Width;
 
-    private FadeAtlas(RenderTarget2D texture, float minWorldX) {
+    internal int PixelHeight => Texture.Height;
+
+    private FadeAtlas(RenderTarget2D texture, bool continuous, int tilesX, int tilesY,
+        int frameCount, float minWorldX, float minWorldY, RenderTarget2D tailTexture,
+        float tailStartProgress, float tailMinWorldX, float tailMinWorldY, int tailTilesX, int tailTilesY) {
         Texture = texture;
+        this.continuous = continuous;
+        this.tilesX = tilesX;
+        this.tilesY = tilesY;
+        this.frameCount = frameCount;
         this.minWorldX = minWorldX;
+        this.minWorldY = minWorldY;
+        this.tailTexture = tailTexture;
+        this.tailStartProgress = tailStartProgress;
+        this.tailMinWorldX = tailMinWorldX;
+        this.tailMinWorldY = tailMinWorldY;
+        this.tailTilesX = tailTilesX;
+        this.tailTilesY = tailTilesY;
     }
 
     internal static FadeAtlas Build(Level level, Vector2 fromCamera, Vector2 toCamera) {
@@ -175,138 +271,262 @@ internal sealed class FadeAtlas : IDisposable {
         Vector2 originalCamera = level.Camera.Position;
         GraphicsDevice device = Engine.Instance.GraphicsDevice;
         Viewport viewport = device.Viewport;
-        float distance = Math.Abs(toCamera.X - fromCamera.X);
-        int tiles = Math.Max(1, (int)Math.Ceiling((distance + TileWidth) / TileWidth));
-        float minWorldX = Math.Min(fromCamera.X, toCamera.X) - 160f;
+
+        float distanceX = Math.Abs(toCamera.X - fromCamera.X);
+        float distanceY = Math.Abs(toCamera.Y - fromCamera.Y);
+        int tilesX = Math.Max(1, (int)Math.Ceiling((distanceX + TileWidth) / TileWidth));
+        int tilesY = Math.Max(1, (int)Math.Ceiling((distanceY + TileHeight) / TileHeight));
+        bool continuous = tilesX * tilesY <= ContinuousMaxTiles;
+        int frames = continuous
+            ? 0
+            : Math.Clamp((int)Math.Ceiling(Math.Max(distanceX, distanceY) / KeyframeSpacing) + 1, 2, FadeTransition.AtlasFrames);
+        float minWorldX = Math.Min(fromCamera.X, toCamera.X) - TileWidth * 0.5f;
+        float minWorldY = Math.Min(fromCamera.Y, toCamera.Y) - TileHeight * 0.5f;
+        RenderTarget2D tailTexture = null;
+        float tailStartProgress = 0f;
+        float tailMinWorldX = 0f;
+        float tailMinWorldY = 0f;
+        int tailTilesX = 0;
+        int tailTilesY = 0;
+        bool textureFailed = false;
+        bool batchOpen = false;
+        int renderCount = 0;
+        Viewport captureViewport = Engine.Viewport;
+        Texture2D staging = null;
+        Color[] tilePixels = null;
         try {
-            texture = new RenderTarget2D(device, tiles * TileWidth, 180, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
-            // Warm-up pass: the first Level.Render of the pair goes into a target that was just restored,
-            // and its world buffer is not readable yet -- the game always renders once before reading it.
-            for (int i = 0; i < tiles; i++) {
-                // Render the level from the middle of this tile, then copy its world render into the strip.
-                // Twice: the first pass of a freshly bound target only primes the pipeline (same as the
-                // engine's first frame after a scene change), the second one is the picture we want.
-                level.Camera.Position = new Vector2(minWorldX + 160f + i * TileWidth, fromCamera.Y);
-                level.Render();
-                level.Render();
-                device.SetRenderTarget(texture);
-                Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.PointClamp,
-                    DepthStencilState.None, RasterizerState.CullNone);
-                Draw.SpriteBatch.Draw(GameplayBuffers.Level.Target, new Rectangle(i * TileWidth, 0, TileWidth, 180), Color.White);
-                Draw.SpriteBatch.End();
+            staging = new Texture2D(device, TileWidth, TileHeight, false, SurfaceFormat.Color);
+            tilePixels = new Color[TileWidth * TileHeight];
+            texture = new RenderTarget2D(device,
+                continuous ? tilesX * TileWidth : frames * TileWidth,
+                continuous ? tilesY * TileHeight : TileHeight,
+                false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+
+            if (continuous) {
+                for (int y = 0; y < tilesY; y++) {
+                    for (int x = 0; x < tilesX; x++) {
+                        level.Camera.Position = new Vector2(
+                            minWorldX + TileWidth * 0.5f + x * TileWidth,
+                            minWorldY + TileHeight * 0.5f + y * TileHeight);
+                        CaptureRawTile(level, device, captureViewport, staging, tilePixels);
+                        renderCount++;
+                        Logger.Verbose(FadeTransition.LogTag,
+                            $"atlas continuous tile {x + 1}/{tilesX},{y + 1}/{tilesY} camera=({level.Camera.Position.X:0},{level.Camera.Position.Y:0}) renders={renderCount}");
+                        device.SetRenderTarget(texture);
+                        Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.PointClamp,
+                            DepthStencilState.None, RasterizerState.CullNone);
+                        batchOpen = true;
+                        Draw.SpriteBatch.Draw(staging,
+                            new Rectangle(x * TileWidth, y * TileHeight, TileWidth, TileHeight), Color.White);
+                        Draw.SpriteBatch.End();
+                        batchOpen = false;
+                    }
+                }
+            }
+            else {
+                for (int i = 0; i < frames; i++) {
+                    float progress = i / (float)(frames - 1);
+                    level.Camera.Position = Vector2.Lerp(fromCamera, toCamera, Ease.CubeInOut(progress));
+                    CaptureRawTile(level, device, captureViewport, staging, tilePixels);
+                    renderCount++;
+                    Logger.Verbose(FadeTransition.LogTag,
+                        $"atlas keyframe {i + 1}/{frames} progress={progress:0.00} camera=({level.Camera.Position.X:0},{level.Camera.Position.Y:0}) renders={renderCount}");
+                    device.SetRenderTarget(texture);
+                    Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.PointClamp,
+                        DepthStencilState.None, RasterizerState.CullNone);
+                    batchOpen = true;
+                    Draw.SpriteBatch.Draw(staging,
+                        new Rectangle(i * TileWidth, 0, TileWidth, TileHeight), Color.White);
+                    Draw.SpriteBatch.End();
+                    batchOpen = false;
+                }
+
+                // Keep the last keyframe interval continuous, so the final approach does not rely on
+                // the coarse keyframes. The tail is a small 2D grid with its own tile budget.
+                tailStartProgress = Math.Max(0f, (frames - 2f) / (frames - 1f));
+                Vector2 tailFrom = Vector2.Lerp(fromCamera, toCamera, Ease.CubeInOut(tailStartProgress));
+                float tailDistanceX = Math.Abs(toCamera.X - tailFrom.X);
+                float tailDistanceY = Math.Abs(toCamera.Y - tailFrom.Y);
+                tailTilesX = Math.Max(1, (int)Math.Ceiling((tailDistanceX + TileWidth) / TileWidth));
+                tailTilesY = Math.Max(1, (int)Math.Ceiling((tailDistanceY + TileHeight) / TileHeight));
+                if (tailTilesX * tailTilesY <= TailMaxTiles) {
+                    tailMinWorldX = Math.Min(tailFrom.X, toCamera.X) - TileWidth * 0.5f;
+                    tailMinWorldY = Math.Min(tailFrom.Y, toCamera.Y) - TileHeight * 0.5f;
+                    tailTexture = new RenderTarget2D(device, tailTilesX * TileWidth, tailTilesY * TileHeight,
+                        false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+                    for (int y = 0; y < tailTilesY; y++) {
+                        for (int x = 0; x < tailTilesX; x++) {
+                            level.Camera.Position = new Vector2(
+                                tailMinWorldX + TileWidth * 0.5f + x * TileWidth,
+                                tailMinWorldY + TileHeight * 0.5f + y * TileHeight);
+                            CaptureRawTile(level, device, captureViewport, staging, tilePixels);
+                            renderCount++;
+                            Logger.Verbose(FadeTransition.LogTag,
+                                $"atlas tail tile {x + 1}/{tailTilesX},{y + 1}/{tailTilesY} camera=({level.Camera.Position.X:0},{level.Camera.Position.Y:0}) renders={renderCount}");
+                            device.SetRenderTarget(tailTexture);
+                            Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.PointClamp,
+                                DepthStencilState.None, RasterizerState.CullNone);
+                            batchOpen = true;
+                            Draw.SpriteBatch.Draw(staging,
+                                new Rectangle(x * TileWidth, y * TileHeight, TileWidth, TileHeight), Color.White);
+                            Draw.SpriteBatch.End();
+                            batchOpen = false;
+                        }
+                    }
+                }
             }
 
             device.SetRenderTarget(null);
             device.Viewport = viewport;
             Logger.Info(FadeTransition.LogTag,
-                $"Fade transition: atlas built in {watch.ElapsedMilliseconds} ms over {tiles} tiles ({tiles * TileWidth}×180)");
-            string dump = Environment.GetEnvironmentVariable("SRT_FADE_DUMP");
-            if (!string.IsNullOrEmpty(dump)) {
-                try {
-                    Color[] pixels = new Color[texture.Width * 180];
-                    texture.GetData(pixels);
-                    byte[] rgb = new byte[pixels.Length * 3];
-                    for (int p = 0; p < pixels.Length; p++) { rgb[p * 3] = pixels[p].R; rgb[p * 3 + 1] = pixels[p].G; rgb[p * 3 + 2] = pixels[p].B; }
-                    Directory.CreateDirectory(dump);
-                    File.WriteAllBytes(Path.Combine(dump, "atlas.rgb"), rgb);
-                } catch (Exception e) { Logger.Warn(FadeTransition.LogTag, "atlas dump failed: " + e.Message); }
-            }
+                continuous
+                    ? $"Fade transition: continuous atlas built in {watch.ElapsedMilliseconds} ms over {tilesX}×{tilesY} tiles ({texture.Width}×{texture.Height}), renders={renderCount}"
+                    : $"Fade transition: keyframe atlas built in {watch.ElapsedMilliseconds} ms over {frames} frames, " +
+                      $"{(tailTexture != null ? $"tail={tailTilesX}×{tailTilesY}, " : "")}({texture.Width}×{texture.Height}), renders={renderCount}");
         }
         catch (Exception exception) {
+            textureFailed = true;
             Logger.Warn(FadeTransition.LogTag, $"Fade transition: atlas build failed: {exception.GetType().Name}: {exception.Message}");
-            texture?.Dispose();
-            texture = null;
         }
         finally {
+            if (batchOpen) {
+                try {
+                    Draw.SpriteBatch.End();
+                }
+                catch (Exception exception) {
+                    Logger.Warn(FadeTransition.LogTag, $"Fade transition: atlas SpriteBatch cleanup failed: {exception.GetType().Name}: {exception.Message}");
+                }
+            }
+
+            device.SetRenderTarget(null);
+            device.Viewport = viewport;
             level.Camera.Position = originalCamera;
+            staging?.Dispose();
+            if (textureFailed) {
+                texture?.Dispose();
+                tailTexture?.Dispose();
+                texture = null;
+                tailTexture = null;
+            }
         }
 
-        return texture == null ? null : new FadeAtlas(texture, minWorldX);
+        return texture == null
+            ? null
+            : new FadeAtlas(texture, continuous, tilesX, tilesY, frames, minWorldX, minWorldY,
+                tailTexture, tailStartProgress, tailMinWorldX, tailMinWorldY, tailTilesX, tailTilesY);
     }
 
-    internal Rectangle CropFor(Vector2 camera) {
-        int x = (int)Math.Round(camera.X - 160f - minWorldX);
+    private static void RenderAtCamera(Level level, GraphicsDevice device, Viewport viewport) {
+        // The previous tile left the atlas target bound; BeforeRender hooks must not draw into it.
+        device.SetRenderTarget(null);
+        device.Viewport = viewport;
+        level.BeforeRender();
+        device.SetRenderTarget(null);
+        device.Viewport = viewport;
+        level.Render();
+        level.AfterRender();
+    }
+
+    private static void CaptureRawTile(Level level, GraphicsDevice device, Viewport viewport,
+        Texture2D staging, Color[] tilePixels) {
+        RenderAtCamera(level, device, viewport);
+        GameplayBuffers.Level.Target.GetData(tilePixels);
+        for (int i = 0; i < tilePixels.Length; i++) {
+            Color color = tilePixels[i];
+            tilePixels[i] = new Color(color.R, color.G, color.B, (byte)255);
+        }
+
+        staging.SetData(tilePixels);
+    }
+
+    internal int FrameFor(float progress) =>
+        Math.Clamp((int)Math.Round(progress * (FrameCount - 1)), 0, Math.Max(0, FrameCount - 1));
+
+    internal Rectangle CropFor(float progress) {
+        if (!continuous) {
+            return new Rectangle(FrameFor(progress) * TileWidth, 0, TileWidth, TileHeight);
+        }
+
+        Vector2 camera = FadeTransition.CameraAt(progress);
+        int x = (int)Math.Round(camera.X - TileWidth * 0.5f - minWorldX);
+        int y = (int)Math.Round(camera.Y - TileHeight * 0.5f - minWorldY);
         x = Math.Clamp(x, 0, Math.Max(0, Texture.Width - TileWidth));
-        return new Rectangle(x, 0, TileWidth, 180);
+        y = Math.Clamp(y, 0, Math.Max(0, Texture.Height - TileHeight));
+        return new Rectangle(x, y, TileWidth, TileHeight);
     }
 
-    /// <summary>Draws one crop straight to the back buffer and presents it (used while the clone blocks).</summary>
-    internal void Present(Vector2 camera) {
-        GraphicsDevice device = Engine.Instance.GraphicsDevice;
-        Rectangle source = CropFor(camera);
-        Rectangle destination = new(0, 0, device.PresentationParameters.BackBufferWidth, device.PresentationParameters.BackBufferHeight);
-        Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.PointClamp,
-            DepthStencilState.None, RasterizerState.CullNone);
-        Draw.SpriteBatch.Draw(Texture, destination, source, Color.White);
+    /// <summary>Draws the atlas sample for this progress, full-screen.</summary>
+    internal void DrawSample(float progress, Rectangle destination, float alpha) {
+        Rectangle source;
+        RenderTarget2D texture;
+        if (HasTail && progress >= tailStartProgress) {
+            source = TailCropForCamera(FadeTransition.CameraAt(progress));
+            texture = tailTexture;
+        }
+        else {
+            source = CropFor(progress);
+            texture = Texture;
+        }
+
+        Effect effect = ColorGrade.Enabled ? ColorGrade.Effect : null;
+        Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+            DepthStencilState.Default, RasterizerState.CullNone, effect);
+        Draw.SpriteBatch.Draw(texture, destination, source, Color.White * alpha);
         Draw.SpriteBatch.End();
-        device.Present();
     }
 
-    /// <summary>Debug helper for the PR video: writes the presented crop as raw RGB24 (320×180).</summary>
-    internal void DumpPresented(Vector2 camera, int index) {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SRT_FADE_DUMP"))) {
+    /// <summary>Draws the current sample straight to the viewport and presents it.</summary>
+    internal void Present(float progress) {
+        GraphicsDevice device = Engine.Instance.GraphicsDevice;
+        if (device.GetRenderTargets().Length != 0) {
             return;
         }
 
-        try {
-            string dir = Path.Combine(Environment.GetEnvironmentVariable("SRT_FADE_DUMP"), "presented");
-            Directory.CreateDirectory(dir);
-            Color[] pixels = new Color[TileWidth * 180];
-            Texture.GetData(0, CropFor(camera), pixels, 0, pixels.Length);
-            byte[] rgb = new byte[pixels.Length * 3];
-            for (int i = 0; i < pixels.Length; i++) {
-                rgb[i * 3] = pixels[i].R;
-                rgb[i * 3 + 1] = pixels[i].G;
-                rgb[i * 3 + 2] = pixels[i].B;
-            }
-
-            File.WriteAllBytes(Path.Combine(dir, $"p{index:000}.rgb"), rgb);
-        }
-        catch (Exception exception) {
-            Logger.Warn(FadeTransition.LogTag, $"Fade transition: dump failed: {exception.Message}");
-        }
+        device.Viewport = Engine.Viewport;
+        DrawSample(progress, new Rectangle(0, 0, Engine.Viewport.Width, Engine.Viewport.Height), 1f);
+        device.Present();
     }
 
-    /// <summary>Draws one crop, offset so it stays anchored in the world while the camera moves on.</summary>
-    internal void DrawCrop(Vector2 cropCamera, Vector2 currentCamera, Rectangle destination, float alpha) {
-        Rectangle source = CropFor(cropCamera);
-        Vector2 delta = (cropCamera - currentCamera) * (destination.Width / (float)TileWidth);
-        Rectangle target = new(destination.X + (int)delta.X, destination.Y + (int)delta.Y, destination.Width, destination.Height);
-        Draw.SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
-            DepthStencilState.Default, RasterizerState.CullNone);
-        Draw.SpriteBatch.Draw(Texture, target, source, Color.White * alpha);
-        Draw.SpriteBatch.End();
+    private Rectangle TailCropForCamera(Vector2 camera) {
+        int x = (int)Math.Round(camera.X - TileWidth * 0.5f - tailMinWorldX);
+        int y = (int)Math.Round(camera.Y - TileHeight * 0.5f - tailMinWorldY);
+        x = Math.Clamp(x, 0, Math.Max(0, tailTexture.Width - TileWidth));
+        y = Math.Clamp(y, 0, Math.Max(0, tailTexture.Height - TileHeight));
+        return new Rectangle(x, y, TileWidth, TileHeight);
     }
 
     public void Dispose() {
         Texture?.Dispose();
+        tailTexture?.Dispose();
     }
 }
 
 /// <summary>
-/// The hand-over: the clone is done, so the real level can render again. The camera keeps moving from
-/// where the clock put it, the last presented crop dissolves into the real render (it is drawn
-/// world-anchored so it slides correctly while the camera finishes its move), and Madeline fades in at
-/// the savestate.
+/// Continues the camera timeline after the clone, then dissolves the final atlas sample into the real
+/// render. The atlas itself decides whether that sample comes from the continuous grid, the endpoint
+/// tail, or a keyframe.
 /// </summary>
 internal sealed class FadeHandoverWipe : ScreenWipe {
+    private enum Phase {
+        Following,
+        Dissolving
+    }
+
     private readonly Level level;
     private readonly FadeAtlas atlas;
-    private readonly Vector2 cropCamera;
-    private readonly Stopwatch clock = new();
-    private readonly VertexPositionColor[] unused = new VertexPositionColor[6];
     private readonly Player player;
     private readonly Color playerColor;
     private readonly float playerHairAlpha;
+    private bool cleaned;
+    private Phase phase = Phase.Following;
     private float percent;
+    private int renderedFrames;
 
-    public FadeHandoverWipe(Level level, FadeAtlas atlas, Vector2 cropCamera, Action onComplete)
+    public FadeHandoverWipe(Level level, FadeAtlas atlas, Action onComplete)
         : base(level, wipeIn: true, onComplete) {
         this.level = level;
         this.atlas = atlas;
-        cropCamera = cropCamera;
-        this.cropCamera = cropCamera;
-        Duration = FadeTransition.CameraMoveDuration;
+        Duration = FadeTransition.HandoverDuration;
         player = level.Tracker.GetEntity<Player>();
         if (player != null) {
             playerColor = player.Sprite.Color;
@@ -317,19 +537,36 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
 
         percent = FadeTransition.Progress;
         Percent = percent;
-        clock.Start();
+        FadeTransition.EnsureClockStarted();
         level.Camera.Position = FadeTransition.CameraAt(percent);
     }
 
     public override void Update(Scene scene) {
+        if (cleaned) {
+            return;
+        }
+
+        if (phase == Phase.Following) {
+            percent = FadeTransition.Progress;
+            Percent = percent;
+            level.Camera.Position = FadeTransition.CameraAt(percent);
+            if (percent < FadeTransition.DissolveStartProgress) {
+                return;
+            }
+
+            phase = Phase.Dissolving;
+        }
+
         if (!Completed) {
             percent = FadeTransition.Progress;
             Percent = percent;
             level.Camera.Position = FadeTransition.CameraAt(percent);
+            float remaining = Math.Max(0f,
+                (1f - percent) * FadeTransition.CameraMoveDuration / FadeTransition.HandoverDuration);
+            float reveal = 1f - remaining;
             if (player != null) {
-                float alpha = Math.Min(1f, (float)clock.Elapsed.TotalSeconds / FadeTransition.HandoverDuration);
-                player.Sprite.Color = playerColor * alpha;
-                player.Hair.Alpha = playerHairAlpha * alpha;
+                player.Sprite.Color = playerColor * reveal;
+                player.Hair.Alpha = playerHairAlpha * reveal;
             }
 
             if (percent < 1f) {
@@ -341,27 +578,55 @@ internal sealed class FadeHandoverWipe : ScreenWipe {
 
         base.Update(scene);
         if (Completed) {
-            if (player != null) {
-                player.Sprite.Color = playerColor;
-                player.Hair.Alpha = playerHairAlpha;
-            }
-
-            atlas.Dispose();
+            Cleanup();
         }
     }
 
+    public override void Cancel() {
+        if (cleaned) {
+            return;
+        }
+
+        level.Camera.Position = FadeTransition.ToCamera;
+        Percent = 1f;
+        Cleanup();
+        Action complete = OnComplete;
+        OnComplete = null;
+        base.Cancel();
+        if (complete != null && StateManager.Instance.State == SaveLoadState.Loading) {
+            complete();
+        }
+    }
+
+    private void Cleanup() {
+        if (cleaned) {
+            return;
+        }
+
+        cleaned = true;
+        Logger.Info(FadeTransition.LogTag, $"Fade transition: post-clone rendered {renderedFrames} frames");
+        if (player != null) {
+            player.Sprite.Color = playerColor;
+            player.Hair.Alpha = playerHairAlpha;
+        }
+
+        atlas.Dispose();
+    }
+
     public override void Render(Scene scene) {
-        if (percent >= 1f) {
+        Rectangle destination = new(0, 0, Engine.Viewport.Width, Engine.Viewport.Height);
+        renderedFrames++;
+        if (phase == Phase.Following) {
+            atlas.DrawSample(percent, destination, 1f);
             return;
         }
 
-        float alpha = 1f - Math.Min(1f, (float)clock.Elapsed.TotalSeconds / FadeTransition.HandoverDuration);
-        if (alpha <= 0f) {
+        float remaining = Math.Max(0f,
+            (1f - percent) * FadeTransition.CameraMoveDuration / FadeTransition.HandoverDuration);
+        if (remaining <= 0f) {
             return;
         }
 
-        GraphicsDevice device = Engine.Instance.GraphicsDevice;
-        Rectangle destination = new(0, 0, device.PresentationParameters.BackBufferWidth, device.PresentationParameters.BackBufferHeight);
-        atlas.DrawCrop(cropCamera, level.Camera.Position, destination, alpha);
+        atlas.DrawSample(percent, destination, remaining);
     }
 }

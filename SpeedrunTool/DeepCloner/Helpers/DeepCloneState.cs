@@ -47,9 +47,10 @@ namespace Force.DeepCloner.Helpers {
 
         public void AddKnownRef(object from, object to) {
             _loops[from] = to;
-            if (Tick != null && ++tickCounter >= TickInterval) {
+            Action tick = Tick;
+            if (tick != null && ++tickCounter >= TickInterval) {
                 tickCounter = 0;
-                Tick();
+                tick();
             }
         }
 

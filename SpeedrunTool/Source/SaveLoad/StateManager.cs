@@ -31,6 +31,8 @@ public sealed partial class StateManager {
     public Level SavedLevel => savedLevel;
     private Level savedLevel;
     private SaveData savedSaveData;
+
+    internal SaveData SavedSaveData => savedSaveData;
     // Set while a cross-scene load is waiting for the saved chapter's LevelLoader/Level.Begin.
     // See StateManager.PendingLoad.cs.
     private PendingLoad pendingLoad;
@@ -286,8 +288,8 @@ public sealed partial class StateManager {
         if (LoadStateRouteDecider.Decide(level is not null, IsSameTargetArea(level?.Session, savedLevel?.Session)) == LoadStateRoute.Direct) {
             // Fade transition: pre-render the camera path, then clone right away -- the vendored cloner
             // presents crops of that atlas while it blocks (see StateManager.FadeTransition.cs).
-            if (!tas && UseFadeTransition() && TryLoadWithFadeTransition(level, out popup)) {
-                return true;
+            if (!tas && UseCameraFade() && TryLoadWithFadeTransition(level, out bool loaded, out popup)) {
+                return loaded;
             }
 
             return LoadStateCore(level, tas, mergeTimeAndDeaths: true, out popup);
@@ -315,9 +317,12 @@ public sealed partial class StateManager {
     /// <summary>
     /// Runs the load inside the fade transition: build the atlas, arm the cloner hook, and run the normal
     /// clone immediately. Returns false (with <paramref name="popup"/> untouched) when this load cannot
-    /// use the transition, so the caller falls back to the usual path.
+    /// use the transition, so the caller falls back to the usual path. When the transition was used,
+    /// returns true and reports the load result through <paramref name="loaded"/> so a failed load is
+    /// never retried.
     /// </summary>
-    private bool TryLoadWithFadeTransition(Level level, out string popup) {
+    private bool TryLoadWithFadeTransition(Level level, out bool loaded, out string popup) {
+        loaded = false;
         popup = "";
         if (!FadeTransition.Begin(level, out string reason)) {
             Logger.Info("SpeedrunTool/LoadState", $"Fade transition: not used ({reason})");
@@ -325,7 +330,8 @@ public sealed partial class StateManager {
         }
 
         try {
-            return LoadStateCore(level, tas: false, mergeTimeAndDeaths: true, out popup);
+            loaded = LoadStateCore(level, tas: false, mergeTimeAndDeaths: true, out popup);
+            return true;
         }
         finally {
             FadeTransition.End();
@@ -433,7 +439,7 @@ public sealed partial class StateManager {
     private void RecoverFromFailedLoad(Level level, bool levelWasUnloaded) {
         Logger.Warn("SpeedrunTool/LoadState", "Recovering from a failed load...");
         // A failed load must not leave a half-rendered transition behind.
-        FadeTransition.End();
+        FadeTransition.CancelHandover(level);
         State = State.None;
         freezeType = FreezeType.None;
         Engine.FreezeTimer = 0f;
@@ -470,6 +476,8 @@ public sealed partial class StateManager {
         if (pendingLoad is not null) {
             AbortPendingLoadForClear();
         }
+
+        FadeTransition.CancelHandover(Engine.Scene as Level);
 
         using OperationProgress progress = BusyIndicator.Begin("CLEAR");
         BusyIndicator.Wait(preCloneTask);

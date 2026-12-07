@@ -133,11 +133,8 @@ internal static class BusyIndicator {
         // The fade load transition owns the presentation while it runs: it has an up-to-date picture
         // (its atlas crop) for every stage of the load, so the progress pill's frozen frame would only
         // make the motion stutter.
-        if (FadeTransition.IsActive) {
-            if (FadeTransition.TryPresent()) {
-                Engine.Instance.GraphicsDevice.Present();
-            }
-
+        if (FadeTransition.IsActive && FadeTransition.Progress < 1f) {
+            FadeTransition.TryPresent();
             return;
         }
         if (Clock.Elapsed.TotalSeconds - lastPresentation < RefreshInterval) {

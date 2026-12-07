@@ -15,34 +15,87 @@ public sealed partial class StateManager {
     }
 
     private void DoScreenWipe(Level level) {
-        level.DoScreenWipe(true, () => {
-            // The player can move again as soon as the freeze ends, so nothing may still be cloning by
-            // then (AGENTS.md §16: no background work after the operation). The pre-clone was started
-            // before the wipe and the wipe is long enough that this join is free; it is also the last
-            // point that is still inside the operation, so the cost never lands on the next input.
-            WaitForPreClone();
-            if (ModSettings.FreezeAfterLoadStateType != FreezeAfterSaveLoadStateType.Off) {
-                State = State.Waiting;
-            }
-            else {
-                pendingOffUnfreeze = true;
-            }
-        });
+        Action onComplete = OnScreenWipeComplete;
 
-        ApplyScreenWipeSpeed(level);
+        if (ModSettings.SaveLoadTransition == SaveLoadTransitionType.AreaWipe) {
+            level.DoScreenWipe(true, onComplete);
+            ApplyScreenWipeSpeed(level);
+            return;
+        }
+
+        if (ModSettings.SaveLoadTransition == SaveLoadTransitionType.CameraFade
+            && freezeType == FreezeType.Load
+            && UseCameraFade()) {
+            // Post-clone half: dissolve the last sampled frame into the real render at the saved camera.
+            FadeAtlas atlas = FadeTransition.TakeAtlas();
+            if (atlas != null) {
+                try {
+                    new FadeHandoverWipe(level, atlas, onComplete);
+                    return;
+                }
+                catch {
+                    atlas.Dispose();
+                    throw;
+                }
+            }
+        }
+
+        // Black Fade is both the explicit default and the fallback for Camera Fade when it cannot run
+        // (save, another room, or the post-load freeze is off).
+        _ = new SrtWipe(level, onComplete, SrtWipeDuration);
+    }
+
+    private void OnScreenWipeComplete() {
+        // A stale wipe can finish after a failed load/clear has already reset the operation; it must
+        // not drag the state back to Waiting.
+        if (State != State.Loading && State != State.Saving) {
+            return;
+        }
+
+        // The player can move again as soon as the freeze ends, so nothing may still be cloning by
+        // then (AGENTS.md §16: no background work after the operation). The pre-clone was started
+        // before the wipe and the wipe is long enough that this join is free; it is also the last
+        // point that is still inside the operation, so the cost never lands on the next input.
+        WaitForPreClone();
+        if (ModSettings.FreezeAfterLoadStateType != FreezeAfterSaveLoadStateType.Off) {
+            State = State.Waiting;
+        }
+        else {
+            pendingOffUnfreeze = true;
+        }
     }
 
     /// <summary>
-    /// 按 <see cref="SpeedrunToolSettings.ScreenWipeSpeed"/> 缩短 SRT 自己触发的黑屏过场。
+    /// Whether a load should play the "Camera Fade" transition. It needs the post-load freeze: the
+    /// camera glide must not fight the game's own camera, and the transition is driven by the freeze
+    /// (see <see cref="FadeTransition"/>). With the freeze set to Off, Camera Fade falls back to
+    /// Black Fade.
+    /// </summary>
+    private static bool UseCameraFade() =>
+        ModSettings.SaveLoadTransition == SaveLoadTransitionType.CameraFade
+        && ModSettings.FreezeAfterLoadStateType != FreezeAfterSaveLoadStateType.Off;
+
+    private static float SrtWipeDuration => ModSettings.ScreenWipeSpeed switch {
+        ScreenWipeSpeedType.Normal => 0.5f,
+        ScreenWipeSpeedType.Fast => 0.25f,
+        ScreenWipeSpeedType.Faster => 0.125f,
+        ScreenWipeSpeedType.Instant => 0.01f,
+        _ => 0.5f
+    };
+
+    /// <summary>
+    /// 按 <see cref="SpeedrunToolSettings.ScreenWipeSpeed"/> 缩短原版 AreaData wipe。
     /// Level.DoScreenWipe -> AreaData.DoScreenWipe 会在当前帧同步创建 ScreenWipe，其构造函数里
     /// 就把 level.Wipe 指向它；所以这里改 Duration 一定早于这个 wipe 的第一次 Update。
-    /// 只影响 SRT 存/读档的 wipe，不影响游戏本身的死亡/切章过场。
+    /// 只影响 SRT 存/读档使用的 Area Wipe，不影响游戏本身的死亡/切章过场。
     /// </summary>
     private static void ApplyScreenWipeSpeed(Level level) {
+        const float vanillaDefaultDuration = 0.5f;
         float multiplier = ModSettings.ScreenWipeSpeed switch {
-            ScreenWipeSpeedType.Fast => 0.5f,
-            ScreenWipeSpeedType.Faster => 0.25f,
-            ScreenWipeSpeedType.Instant => 0.01f,
+            ScreenWipeSpeedType.Normal => 0.5f / vanillaDefaultDuration,
+            ScreenWipeSpeedType.Fast => 0.25f / vanillaDefaultDuration,
+            ScreenWipeSpeedType.Faster => 0.125f / vanillaDefaultDuration,
+            ScreenWipeSpeedType.Instant => 0.01f / vanillaDefaultDuration,
             _ => 1f
         };
 
@@ -63,6 +116,8 @@ public sealed partial class StateManager {
 
     internal void OutOfFreeze(Level level) {
         pendingOffUnfreeze = false;
+        // Also runs after a Save; clears a transition left over if a Load follows.
+        TimerTransition.Stop();
         if (freezeType == FreezeType.Save || savedLevel == null) {
             if (savedLevel != null) {
                 RestoreLevelTime(level);

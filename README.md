@@ -28,6 +28,23 @@ The v3.28.0 checker also finds Lua values nested in arrays/collections/generic c
 saves while an unskippable Lua talker's coroutine is still running, and logs the entity type plus
 field path when a late check clears a save.
 
+## Save/Load transition
+
+Saving or loading a state ends in a transition selected by **State → Save/Load Transition**:
+
+- **Black Fade** (default): SRT's own black fade, controlled by **Transition Speed**.
+- **Camera Fade**: freezes the world and, before cloning, builds a bounded 320×180 atlas from the
+  raw world layer; the color grade is baked into each tile. Short paths use a continuous 2D tile grid;
+  long paths fall back to up to 8 keyframes plus a small endpoint tail, so memory and render passes
+  stay capped. The camera move starts when the key is pressed and keeps going *while the clone
+  blocks*. When the clone is done the atlas finishes the remaining timeline and dissolves into the
+  real level in the game viewport; the normal camera move and dissolve together stay close to 0.3 s.
+  If the speedrun timer is visible and the SRT room timer is off, a pre-load timer snapshot is shown
+  over the clone atlas and the timer then animates from the pre-load value to the restored value.
+  Saves, cross-room/cross-chapter loads, TAS loads, disabled freeze, render-target mods, mirror mode,
+  and non-default camera compositions fall back to **Black Fade**.
+- **Area Wipe**: the area's own black screen wipe, controlled by **Transition Speed**.
+
 ## Performance
 
 **Multi-slot performance is not guaranteed on low-memory machines.** The optimized path is one

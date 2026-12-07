@@ -1,4 +1,4 @@
-﻿# ================================== Common ==================================
+# ================================== Common ==================================
 SPEEDRUN_TOOL_ON=  ON
 SPEEDRUN_TOOL_OFF= OFF
 SPEEDRUN_TOOL_ALL= ALL
@@ -31,12 +31,13 @@ SPEEDRUN_TOOL_DISPLAY_ROOM_GOLD=           Gold Timer when Best Room Time
 
 # ================================== State ==================================
 SPEEDRUN_TOOL_FREEZE_AFTER_SAVE_LOAD_STATE=Pause Game after Save/Load
-SPEEDRUN_TOOL_SCREEN_WIPE_SPEED=           Screen Wipe Speed
-SPEEDRUN_TOOL_SCREEN_WIPE_SPEED_DESCRIPTION=Speed of the black screen wipe after save/load. Faster settings look quicker but show the load stutter more.
-SPEEDRUN_TOOL_LOAD_TRANSITION=             Load Transition
-SPEEDRUN_TOOL_LOAD_TRANSITION_DESCRIPTION=What plays after a load. Direct Fade moves the camera from where you died to the savestate while the load runs (same room), then dissolves into the real render. Loads that change room keep the wipe. Needs the post-load freeze.
-SPEEDRUN_TOOL_SCREEN_WIPE=                 Screen Wipe
-SPEEDRUN_TOOL_FADE=                        Direct Fade
+SPEEDRUN_TOOL_TRANSITION_SPEED=            Transition Speed
+SPEEDRUN_TOOL_TRANSITION_SPEED_DESCRIPTION=Speed of the Black Fade and Area Wipe transitions.{n}Camera Fade uses a fixed duration.
+SPEEDRUN_TOOL_SAVE_LOAD_TRANSITION=        Save/Load Transition
+SPEEDRUN_TOOL_SAVE_LOAD_TRANSITION_DESCRIPTION=What plays after a save or load.{n}Black Fade: SRT's own black fade.{n}Camera Fade: fixed duration, unaffected by Transition Speed; for same-room loads only, needs the post-load freeze, and falls back to Black Fade otherwise.{n}Area Wipe: the area's own black screen wipe.
+SPEEDRUN_TOOL_BLACK_FADE=                  Black Fade
+SPEEDRUN_TOOL_CAMERA_FADE=                 Camera Fade
+SPEEDRUN_TOOL_AREA_WIPE=                   Area Wipe
 SPEEDRUN_TOOL_NORMAL=                      Normal
 SPEEDRUN_TOOL_FAST=                        Fast
 SPEEDRUN_TOOL_FASTER=                      Faster

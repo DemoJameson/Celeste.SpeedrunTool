@@ -28,23 +28,23 @@ The v3.28.0 checker also finds Lua values nested in arrays/collections/generic c
 saves while an unskippable Lua talker's coroutine is still running, and logs the entity type plus
 field path when a late check clears a save.
 
-## Load transition
+## Save/Load transition
 
-Loading a state ends in the area's black screen wipe by default. **State → Load Transition** can swap
-it for a camera transition that overlaps the load instead of replacing it:
+Saving or loading a state ends in a transition selected by **State → Save/Load Transition**:
 
-- **Direct Fade** freezes the world and, before cloning, renders the strip of the room the camera will
-  travel over (death camera → savestate, at most 3 screens wide) into a small atlas.
-- The camera move starts when the key is pressed and keeps going *while the clone blocks*: the vendored
-  cloner calls back every few hundred objects and the transition presents the atlas cropped to the
-  current camera position (the clone itself cannot render; a worker thread cannot own the GPU context).
-  That is real movement during the load — but every presented frame costs one vsync, so a load with the
-  transition takes longer than one without it (measured: ~110 ms → ~340 ms for a 15-frame glide).
-- When the clone is done the real level takes over at the same camera and the last crop is dissolved
-  into it (120 ms) while Madeline fades in at the savestate.
-- Loads that cross a room or a chapter cannot be covered by an atlas and keep the area's wipe.
-- It needs the post-load freeze (**Pause Game after Save/Load**); TAS loads are not affected and the
-  option is off by default.
+- **Black Fade** (default): SRT's own black fade, controlled by **Transition Speed**.
+- **Camera Fade**: freezes the world and, before cloning, builds a 320×180 camera atlas. Short paths
+  use a continuous 2D tile grid; long paths fall back to up to 8 sampled keyframes, with the final
+  keyframe interval kept as a small continuous tail, so memory and render passes stay capped.
+  The camera move starts when the key is pressed and keeps going *while the clone blocks*: the vendored
+  cloner calls back every few hundred objects and the transition presents the current crop / nearest
+  keyframe (the clone itself cannot render; a worker thread cannot own the GPU context). Every presented
+  frame costs one vsync, so a load with the transition takes longer than one without it.
+  When the clone is done the real level takes over; continuous paths slide the last crop into the saved
+  camera, keyframe paths dissolve the last frame at the saved camera (120 ms), and Madeline fades in. It
+  needs the post-load freeze (**Pause Game after Save/Load**); saves, loads that cross a room or a
+  chapter, and loads with the freeze off fall back to **Black Fade**.
+- **Area Wipe**: the area's own black screen wipe, controlled by **Transition Speed**.
 
 ## Performance
 

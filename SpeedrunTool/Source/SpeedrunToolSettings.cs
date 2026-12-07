@@ -128,18 +128,19 @@ public class SpeedrunToolSettings : EverestModuleSettings {
     public FreezeAfterSaveLoadStateType FreezeAfterLoadStateType { get; set; } = FreezeAfterSaveLoadStateType.On;
     /// <summary>
     /// SRT 自己触发的存/读档黑屏过场速度。默认 Fast(0.25s，原版是 0.5s)；调快可以缩短读档观感上的
-    /// 等待，但过场越短，读档帧本身的停顿和随后的 GC 尖峰越容易露出来。只影响 SRT 的 wipe。
+    /// 等待，但过场越短，读档帧本身的停顿和随后的 GC 尖峰越容易露出来。影响 Black Fade 和 Area Wipe，
+    /// 不影响固定时长的 Camera Fade。
     /// </summary>
     public ScreenWipeSpeedType ScreenWipeSpeed { get; set; } = ScreenWipeSpeedType.Fast;
 
     /// <summary>
-    /// What plays after a load. <see cref="LoadTransitionType.ScreenWipe"/> keeps the area's black
-    /// screen wipe (the historical behaviour, and what TAS runs were recorded on).
-    /// <see cref="LoadTransitionType.Fade"/> replaces it with a fixed 200 ms transition: the camera
-    /// glides from the death position to the savestate when both are in the same room, otherwise the
-    /// screen fades in from black for 200 ms. Only used when the game is frozen after the load.
+    /// What plays after a save or load. <see cref="SaveLoadTransitionType.BlackFade"/> is SRT's own black
+    /// fade (speed from <see cref="ScreenWipeSpeed"/>); <see cref="SaveLoadTransitionType.CameraFade"/> is
+    /// the fixed camera transition that overlaps a same-room load (needs the post-load freeze) and
+    /// falls back to Black Fade otherwise; <see cref="SaveLoadTransitionType.AreaWipe"/> keeps the area's
+    /// own black screen wipe.
     /// </summary>
-    public LoadTransitionType LoadTransition { get; set; } = LoadTransitionType.ScreenWipe;
+    public SaveLoadTransitionType SaveLoadTransition { get; set; } = SaveLoadTransitionType.BlackFade;
 
     public bool GcAfterClearState { get; set; } = true;
     /// <summary>
@@ -318,9 +319,10 @@ public enum ScreenWipeSpeedType {
     Instant
 }
 
-public enum LoadTransitionType {
-    ScreenWipe,
-    Fade
+public enum SaveLoadTransitionType {
+    BlackFade,
+    CameraFade,
+    AreaWipe
 }
 
 public enum PreCloneMode {

@@ -132,19 +132,19 @@ public static class SpeedrunToolMenu {
                 ModSettings.FreezeAfterLoadStateType).Change(b =>
                 ModSettings.FreezeAfterLoadStateType = b));
 
-            TextMenu.Item loadTransition;
-            subMenu.Add(loadTransition = new EnumerableSliderCompact<LoadTransitionType>(
-                Dialog.Clean(DialogIds.LoadTransition),
-                CreateEnumerableOptions<LoadTransitionType>(),
-                ModSettings.LoadTransition).Change(b => ModSettings.LoadTransition = b));
-            AddDescription(loadTransition, subMenu, menu, Dialog.Clean(DialogIds.LoadTransitionDescription));
+            TextMenu.Item transition;
+            subMenu.Add(transition = new EnumerableSliderCompact<SaveLoadTransitionType>(
+                Dialog.Clean(DialogIds.SaveLoadTransition),
+                CreateEnumerableOptions<SaveLoadTransitionType>(),
+                ModSettings.SaveLoadTransition).Change(b => ModSettings.SaveLoadTransition = b));
+            AddDescription(transition, subMenu, menu, Dialog.Clean(DialogIds.SaveLoadTransitionDescription));
 
-            TextMenu.Item screenWipeSpeed;
-            subMenu.Add(screenWipeSpeed = new EnumerableSliderCompact<ScreenWipeSpeedType>(
-                Dialog.Clean(DialogIds.ScreenWipeSpeed),
+            TextMenu.Item transitionSpeed;
+            subMenu.Add(transitionSpeed = new EnumerableSliderCompact<ScreenWipeSpeedType>(
+                Dialog.Clean(DialogIds.TransitionSpeed),
                 CreateEnumerableOptions<ScreenWipeSpeedType>(),
                 ModSettings.ScreenWipeSpeed).Change(b => ModSettings.ScreenWipeSpeed = b));
-            AddDescription(screenWipeSpeed, subMenu, menu, Dialog.Clean(DialogIds.ScreenWipeSpeedDescription));
+            AddDescription(transitionSpeed, subMenu, menu, Dialog.Clean(DialogIds.TransitionSpeedDescription));
 
             TextMenu.Item preCloneMode;
             subMenu.Add(preCloneMode = new EnumerableSliderCompact<PreCloneMode>(Dialog.Clean(DialogIds.PreCloneMode),

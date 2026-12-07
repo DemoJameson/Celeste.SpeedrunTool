@@ -34,7 +34,7 @@ internal sealed class SrtWipe : ScreenWipe {
         }
 
         Viewport viewport = Engine.Graphics.GraphicsDevice.Viewport;
-        GFX.DrawVertices(Matrix.CreateScale(viewport.Width / VirtualWidth), Quad, Quad.Length, null, BlendState.AlphaBlend);
+        GFX.DrawVertices(Matrix.CreateScale(viewport.Width / VirtualWidth, viewport.Height / VirtualHeight, 1f), Quad, Quad.Length, null, BlendState.AlphaBlend);
     }
 
     private static VertexPositionColor[] CreateQuad() {
